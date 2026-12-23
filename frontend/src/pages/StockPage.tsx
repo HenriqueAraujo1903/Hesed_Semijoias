@@ -296,11 +296,11 @@ function PurchaseModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   }
 
   const fieldLabel = 'block text-xs font-medium text-stone-600 dark:text-charcoal-200 mb-1 uppercase tracking-wide';
-  const input = 'w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2 text-sm focus:border-gold focus:outline-none';
+  const input = 'w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2.5 text-sm focus:border-gold focus:outline-none';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-charcoal-800 shadow-xl">
+      <div className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl bg-white dark:bg-charcoal-800 shadow-xl">
         <div className="flex items-center justify-between border-b border-stone-100 dark:border-charcoal-700 px-6 py-4">
           <h2 className="text-base font-semibold text-stone-800 dark:text-cream-200">Entrada de compra</h2>
           <button onClick={onClose} className="text-stone-400 dark:text-charcoal-300 hover:text-stone-600 dark:hover:text-charcoal-100">✕</button>
@@ -371,25 +371,25 @@ function PurchaseModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
                         fornecedor → custo (metade) → venda (pelo lucro). Todos editáveis. */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <div>
-                        <span className="block text-[10px] text-stone-400 dark:text-charcoal-300 uppercase mb-0.5">Preço fornecedor</span>
-                        <input type="number" step="0.01" min="0" value={it.supplierPrice} onChange={(e) => onSupplierPrice(idx, e.target.value, it)} className={input} />
+                        <span className="block text-[10px] text-stone-400 dark:text-charcoal-300 uppercase mb-0.5">Fornecedor</span>
+                        <input type="number" step="0.01" min="0" value={it.supplierPrice} onChange={(e) => onSupplierPrice(idx, e.target.value, it)} inputMode="decimal" className={input} />
                       </div>
                       <div>
                         <span className="block text-[10px] text-stone-400 dark:text-charcoal-300 uppercase mb-0.5">Custo (R$)</span>
-                        <input type="number" step="0.01" min="0" value={it.unitCost} onChange={(e) => onCost(idx, e.target.value, it)} className={input} />
+                        <input type="number" step="0.01" min="0" value={it.unitCost} onChange={(e) => onCost(idx, e.target.value, it)} inputMode="decimal" className={input} />
                       </div>
                       <div>
                         <span className="block text-[10px] text-stone-400 dark:text-charcoal-300 uppercase mb-0.5">Lucro (%)</span>
-                        <input type="number" step="0.1" min="0" max="99" value={it.profitPercent} onChange={(e) => onProfit(idx, e.target.value, it)} className={input} />
+                        <input type="number" step="0.1" min="0" max="99" value={it.profitPercent} onChange={(e) => onProfit(idx, e.target.value, it)} inputMode="decimal" className={input} />
                       </div>
                       <div>
                         <span className="block text-[10px] text-stone-400 dark:text-charcoal-300 uppercase mb-0.5">Venda (R$)</span>
-                        <input type="number" step="0.01" min="0" value={it.salePrice} onChange={(e) => onSale(idx, e.target.value, it)} className={input} />
+                        <input type="number" step="0.01" min="0" value={it.salePrice} onChange={(e) => onSale(idx, e.target.value, it)} inputMode="decimal" className={input} />
                       </div>
                     </div>
                     <div>
                       <span className="block text-[10px] text-stone-400 dark:text-charcoal-300 uppercase mb-0.5">Quantidade</span>
-                      <input type="number" min="1" value={it.quantity} onChange={(e) => updateItem(idx, { quantity: e.target.value })} className={`${input} w-24`} />
+                      <input type="number" min="1" value={it.quantity} onChange={(e) => updateItem(idx, { quantity: e.target.value })} inputMode="numeric" className={`${input} w-24`} />
                     </div>
                   </>
                 )}
@@ -642,7 +642,7 @@ function StockAdjustModal({ product, onClose, onSaved }: {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-charcoal-800 shadow-xl">
+      <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-white dark:bg-charcoal-800 shadow-xl">
         <div className="flex items-center justify-between border-b border-stone-100 dark:border-charcoal-700 px-6 py-4">
           <div>
             <h2 className="text-base font-semibold text-stone-800 dark:text-cream-200">Ajustar estoque</h2>
@@ -669,13 +669,14 @@ function StockAdjustModal({ product, onClose, onSaved }: {
             </label>
             <input required type="number" step="1" min="0" value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
-              className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2 text-sm focus:border-gold focus:outline-none" />
+              inputMode="numeric"
+              className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2.5 text-sm focus:border-gold focus:outline-none" />
           </div>
           <div>
             <label className="block text-xs font-medium text-stone-600 dark:text-charcoal-200 mb-1">Motivo</label>
             <input value={reason} onChange={(e) => setReason(e.target.value)}
               placeholder={mode === 'ENTRADA' ? 'compra fornecedor' : 'correção de inventário'}
-              className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2 text-sm focus:border-gold focus:outline-none" />
+              className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2.5 text-sm focus:border-gold focus:outline-none" />
           </div>
 
           {error && <div className="rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/50 p-3 text-xs text-red-600 dark:text-red-400">{error}</div>}

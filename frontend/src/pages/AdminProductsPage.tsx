@@ -313,7 +313,7 @@ function GalleryUploader({ images, onChange }: {
       </div>
 
       {images.length > 0 && (
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+        <div className="grid grid-cols-4 gap-2 sm:grid-cols-5">
           {images.map((url, idx) => (
             <div key={`${url}-${idx}`}
               className={`group relative aspect-square overflow-hidden rounded-lg border ${idx === 0 ? 'border-gold ring-1 ring-gold' : 'border-stone-200 dark:border-charcoal-600'}`}>
@@ -536,7 +536,7 @@ function ProductModal({ product, onClose, onSaved }: {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-charcoal-800 shadow-xl">
+      <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl bg-white dark:bg-charcoal-800 shadow-xl">
         <div className="flex items-center justify-between border-b border-stone-100 dark:border-charcoal-700 px-6 py-4">
           <h2 className="text-base font-semibold text-stone-800 dark:text-cream-200">
             {isEdit ? 'Editar Produto' : 'Novo Produto'}
@@ -552,12 +552,12 @@ function ProductModal({ product, onClose, onSaved }: {
             <div>
               <label className="block text-xs font-medium text-stone-600 dark:text-charcoal-200 mb-1">SKU *</label>
               <input required disabled={isEdit} value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })}
-                className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2 text-sm font-mono disabled:bg-stone-50 dark:disabled:bg-charcoal-700/50 focus:border-gold focus:outline-none" />
+                className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2.5 text-sm font-mono disabled:bg-stone-50 dark:disabled:bg-charcoal-700/50 focus:border-gold focus:outline-none" />
             </div>
             <div>
               <label className="block text-xs font-medium text-stone-600 dark:text-charcoal-200 mb-1">Categoria</label>
               <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}
-                className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2 text-sm focus:border-gold focus:outline-none">
+                className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2.5 text-sm focus:border-gold focus:outline-none">
                 <option value="" disabled>Selecione...</option>
                 {/* Garante que a categoria atual do produto apareça mesmo se ela
                     tiver sido inativada/renomeada no cadastro. */}
@@ -572,7 +572,7 @@ function ProductModal({ product, onClose, onSaved }: {
           <div>
             <label className="block text-xs font-medium text-stone-600 dark:text-charcoal-200 mb-1">Linha</label>
             <select value={form.line} onChange={(e) => setForm({ ...form, line: e.target.value })}
-              className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2 text-sm focus:border-gold focus:outline-none">
+              className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2.5 text-sm focus:border-gold focus:outline-none">
               <option value="">Nenhuma</option>
               {/* Garante que a linha atual do produto apareça mesmo se ela
                   tiver sido inativada/renomeada no cadastro. */}
@@ -597,33 +597,38 @@ function ProductModal({ product, onClose, onSaved }: {
           </div>
 
           {/* Valores: fornecedor (tabela) / custo (pago) / % lucro / venda (cliente).
-              Custo pago = fornecedor / 2; Venda = custo / (1 - lucro%/100). Editáveis. */}
+              Custo pago = fornecedor / 2; Venda = custo / (1 - lucro%/100). Editáveis.
+              Mobile: 2 colunas (fornecedor+custo / lucro+venda). Desktop: 4 colunas. */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="flex flex-col">
-              <label className="flex-1 text-xs font-medium text-stone-600 dark:text-charcoal-200 mb-1 leading-tight">Preço fornecedor (R$)</label>
+            <div>
+              <label className="block text-xs font-medium text-stone-600 dark:text-charcoal-200 mb-1">Fornecedor (R$)</label>
               <input type="number" step="0.01" min="0" value={form.supplierPrice}
                 onChange={(e) => handleSupplierChange(e.target.value)}
                 placeholder="tabela"
-                className="mt-auto w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2 text-sm focus:border-gold focus:outline-none" />
+                inputMode="decimal"
+                className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2.5 text-sm focus:border-gold focus:outline-none" />
             </div>
-            <div className="flex flex-col">
-              <label className="flex-1 text-xs font-medium text-stone-600 dark:text-charcoal-200 mb-1 leading-tight">Custo pago (R$) *</label>
+            <div>
+              <label className="block text-xs font-medium text-stone-600 dark:text-charcoal-200 mb-1">Custo pago (R$) *</label>
               <input required type="number" step="0.01" min="0" value={form.costPrice}
                 onChange={(e) => handleCostChange(e.target.value)}
-                className="mt-auto w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2 text-sm focus:border-gold focus:outline-none" />
+                inputMode="decimal"
+                className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2.5 text-sm focus:border-gold focus:outline-none" />
             </div>
-            <div className="flex flex-col">
-              <label className="flex-1 text-xs font-medium text-stone-600 dark:text-charcoal-200 mb-1 leading-tight">% de lucro</label>
+            <div>
+              <label className="block text-xs font-medium text-stone-600 dark:text-charcoal-200 mb-1">% lucro</label>
               <input type="number" step="0.1" min="0" max="99.9" value={form.profitPercent}
                 onChange={(e) => handleProfitChange(e.target.value)}
                 placeholder="85"
-                className="mt-auto w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2 text-sm focus:border-gold focus:outline-none" />
+                inputMode="decimal"
+                className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2.5 text-sm focus:border-gold focus:outline-none" />
             </div>
-            <div className="flex flex-col">
-              <label className="flex-1 text-xs font-medium text-stone-600 dark:text-charcoal-200 mb-1 leading-tight">Venda (R$) *</label>
+            <div>
+              <label className="block text-xs font-medium text-stone-600 dark:text-charcoal-200 mb-1">Venda (R$) *</label>
               <input required type="number" step="0.01" min="0" value={form.salePrice}
                 onChange={(e) => handleSaleChange(e.target.value)}
-                className="mt-auto w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2 text-sm focus:border-gold focus:outline-none" />
+                inputMode="decimal"
+                className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2.5 text-sm focus:border-gold focus:outline-none" />
             </div>
           </div>
 
@@ -662,7 +667,8 @@ function ProductModal({ product, onClose, onSaved }: {
                 <input type="number" step="1" min="0" value={form.leadTimeDays}
                   onChange={(e) => setForm({ ...form, leadTimeDays: e.target.value })}
                   placeholder="Ex: 10"
-                  className="w-full sm:w-48 rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2 text-sm focus:border-gold focus:outline-none" />
+                  inputMode="numeric"
+                  className="w-full sm:w-48 rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2.5 text-sm focus:border-gold focus:outline-none" />
                 <p className="mt-1 text-[10px] text-stone-400 dark:text-charcoal-300">Mostrado no catálogo como "Entrega em até X dias úteis".</p>
               </div>
             )}
@@ -671,19 +677,21 @@ function ProductModal({ product, onClose, onSaved }: {
           {/* Estoque: quantidade + limiar; status é derivado. Oculto p/ sob encomenda. */}
           {!form.onDemand && (
           <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-stone-600 dark:text-charcoal-200 mb-1">Quantidade em estoque</label>
+              <label className="block text-xs font-medium text-stone-600 dark:text-charcoal-200 mb-1">Qtd em estoque</label>
               <input type="number" step="1" min="0" value={form.stockQuantity}
                 onChange={(e) => setForm({ ...form, stockQuantity: e.target.value })}
                 placeholder="0"
-                className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2 text-sm focus:border-gold focus:outline-none" />
+                inputMode="numeric"
+                className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2.5 text-sm focus:border-gold focus:outline-none" />
             </div>
             <div>
-              <label className="block text-xs font-medium text-stone-600 dark:text-charcoal-200 mb-1">Alerta de estoque baixo (≤)</label>
+              <label className="block text-xs font-medium text-stone-600 dark:text-charcoal-200 mb-1">Alerta baixo (≤)</label>
               <input type="number" step="1" min="0" value={form.lowStockThreshold}
                 onChange={(e) => setForm({ ...form, lowStockThreshold: e.target.value })}
-                className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2 text-sm focus:border-gold focus:outline-none" />
+                inputMode="numeric"
+                className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2.5 text-sm focus:border-gold focus:outline-none" />
             </div>
           </div>
           <div className="flex items-center gap-2 text-[11px] text-stone-500 dark:text-charcoal-300">
@@ -702,7 +710,7 @@ function ProductModal({ product, onClose, onSaved }: {
             <div>
               <label className="block text-xs font-medium text-stone-600 dark:text-charcoal-200 mb-1">Fornecedor</label>
               <select value={form.supplierId} onChange={(e) => setForm({ ...form, supplierId: e.target.value })}
-                className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2 text-sm focus:border-gold focus:outline-none">
+                className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2.5 text-sm focus:border-gold focus:outline-none">
                 <option value="">— nenhum —</option>
                 {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
@@ -711,7 +719,7 @@ function ProductModal({ product, onClose, onSaved }: {
               <label className="block text-xs font-medium text-stone-600 dark:text-charcoal-200 mb-1">Data da compra (garantia)</label>
               <input type="date" value={form.purchaseDate}
                 onChange={(e) => setForm({ ...form, purchaseDate: e.target.value })}
-                className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2 text-sm focus:border-gold focus:outline-none" />
+                className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2.5 text-sm focus:border-gold focus:outline-none" />
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -719,7 +727,8 @@ function ProductModal({ product, onClose, onSaved }: {
               <label className="block text-xs font-medium text-stone-600 dark:text-charcoal-200 mb-1">Garantia (meses)</label>
               <input type="number" step="1" min="0" value={form.warrantyMonths}
                 onChange={(e) => setForm({ ...form, warrantyMonths: e.target.value })}
-                className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2 text-sm focus:border-gold focus:outline-none" />
+                inputMode="numeric"
+                className="w-full rounded-lg border border-stone-200 dark:border-charcoal-600 px-3 py-2.5 text-sm focus:border-gold focus:outline-none" />
             </div>
             {warrantyExpiry && (
               <div className="flex items-end pb-2 text-[11px] text-stone-500 dark:text-charcoal-300">
