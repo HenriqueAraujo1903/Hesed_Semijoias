@@ -3,6 +3,8 @@ import api from '../services/api';
 import { useFeedback } from '../components/Feedback';
 import { buildOrderMessage, sendWhatsAppViaWindow } from '../utils/whatsapp';
 import ProductPicker from '../components/ProductPicker';
+import PixScheduleEditor, { buildPlan, planPayload, validatePlan } from '../components/PixScheduleEditor';
+import type { PixPlan } from '../components/PixScheduleEditor';
 
 interface OrderItem {
   id: string;
@@ -12,6 +14,7 @@ interface OrderItem {
   productCategory: string;
   unitPrice: number;
   effectivePrice: number;
+  discountAmount?: number;   // desconto manual por unidade (R$); effectivePrice já é o preço final
   subtotal: number;
   quantity: number;
   wasPromotion: boolean;
@@ -264,6 +267,11 @@ export default function OrdersPage() {
                                 promo
                               </span>
                             )}
+                            {(item.discountAmount ?? 0) > 0 && (
+                              <span className="text-[10px] bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 px-1.5 py-0.5 rounded-full">
+                                desc. {BRL.format(item.discountAmount!)}{item.quantity > 1 ? '/un' : ''}
+                              </span>
+                            )}
                             <span className="text-sm font-medium text-charcoal-700 dark:text-charcoal-200">{BRL.format(item.subtotal)}</span>
                           </div>
                         </div>
@@ -381,6 +389,7 @@ interface PaymentSummary {
 
 const PAYMENT_METHODS: { value: string; label: string }[] = [
   { value: 'PIX', label: 'Pix' },
+  { value: 'PIX_PARCELADO', label: 'Pix parcelado' },
   { value: 'CARTAO_CREDITO', label: 'Cartão de crédito' },
   { value: 'CARTAO_DEBITO', label: 'Cartão de débito' },
   { value: 'DINHEIRO', label: 'Dinheiro' },
@@ -401,8 +410,23 @@ function PaymentModal({ order, onClose }: { order: Order; onClose: () => void })
   const [grossAmount, setGrossAmount] = useState('');
   const [feeAmount, setFeeAmount] = useState('');
   const [installments, setInstallments] = useState('1');
+  const [plan, setPlan] = useState<PixPlan | null>(null);   // cronograma do Pix parcelado
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Trocar a forma: Pix parcelado ganha um cronograma (2 parcelas iguais) e perde a taxa.
+  function changeMethod(m: string) {
+    setMethod(m);
+    if (m === 'PIX_PARCELADO') {
+      setFeeAmount('');
+      setPlan((prev) => prev ?? buildPlan(parseFloat(grossAmount) || 0, 2));
+    }
+  }
+  // Valor mudou: enquanto o cronograma estiver no automático, ele acompanha o total.
+  function changeAmount(v: string) {
+    setGrossAmount(v);
+    setPlan((prev) => (prev && prev.auto ? buildPlan(parseFloat(v) || 0, prev.rows.length, prev) : prev));
+  }
 
   const load = useCallback(async () => {
     try {
@@ -422,14 +446,23 @@ function PaymentModal({ order, onClose }: { order: Order; onClose: () => void })
     const gross = parseFloat(grossAmount);
     if (isNaN(gross) || gross <= 0) { setError('Informe um valor recebido maior que zero.'); return; }
     const fee = feeAmount ? parseFloat(feeAmount) : 0;
+    const isPixParc = method === 'PIX_PARCELADO';
+    if (isPixParc) {
+      const planErr = validatePlan(plan ?? undefined, gross);
+      if (planErr) { setError(planErr); return; }
+    }
     setLoading(true);
     try {
       const nParc = method === 'CARTAO_CREDITO' ? Math.max(1, parseInt(installments, 10) || 1) : 1;
       const res = await api.post(`/admin/finance/orders/${order.id}/payments`, {
-        method, grossAmount: gross, feeAmount: fee || 0, installments: nParc,
+        method, grossAmount: gross,
+        feeAmount: isPixParc ? 0 : (fee || 0),
+        installments: isPixParc ? plan!.rows.length : nParc,
+        ...(isPixParc ? { schedule: planPayload(plan!) } : {}),
       });
       setSummary(res.data);
       setGrossAmount(res.data.remaining > 0 ? String(res.data.remaining) : '');
+      setPlan(isPixParc ? buildPlan(res.data.remaining > 0 ? res.data.remaining : 0, 2) : null);
       setFeeAmount('');
       setInstallments('1');
     } catch (e: any) {
@@ -505,7 +538,7 @@ function PaymentModal({ order, onClose }: { order: Order; onClose: () => void })
                     <div className="mt-1.5 space-y-0.5 border-t border-charcoal-100/60 dark:border-charcoal-700/60 pt-1.5">
                       {p.settlements.map((s) => (
                         <div key={s.id} className="flex items-center gap-2 text-[11px] text-charcoal-400">
-                          <span>Repasse{p.installments > 1 ? ` ${s.installmentNumber}/${p.installments}` : ''}</span>
+                          <span>{p.method === 'PIX_PARCELADO' ? 'Parcela' : 'Repasse'}{p.installments > 1 ? ` ${s.installmentNumber}/${p.installments}` : ''}</span>
                           <span>{formatDateShort(s.expectedDate)}</span>
                           <span className="ml-auto">{BRL.format(s.netAmount)}</span>
                           <span className={s.status === 'RECEBIDO' ? 'text-emerald-500' : 'text-amber-500'}>
@@ -526,20 +559,25 @@ function PaymentModal({ order, onClose }: { order: Order; onClose: () => void })
               <p className="text-xs font-semibold uppercase tracking-wide text-charcoal-400">Registrar pagamento</p>
               <div>
                 <label className="block text-xs font-medium text-charcoal-600 dark:text-charcoal-400 mb-1 uppercase tracking-wide">Forma</label>
-                <select value={method} onChange={(e) => setMethod(e.target.value)} className="input-field">
+                <select value={method} onChange={(e) => changeMethod(e.target.value)} className="input-field">
                   {PAYMENT_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
                 </select>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-charcoal-600 dark:text-charcoal-400 mb-1 uppercase tracking-wide">Valor (R$)</label>
-                  <input type="number" step="0.01" min="0" value={grossAmount} onChange={(e) => setGrossAmount(e.target.value)} className="input-field" />
+                  <input type="number" step="0.01" min="0" inputMode="decimal" value={grossAmount} onChange={(e) => changeAmount(e.target.value)} className="input-field" />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-charcoal-600 dark:text-charcoal-400 mb-1 uppercase tracking-wide">Taxa (R$)</label>
-                  <input type="number" step="0.01" min="0" value={feeAmount} onChange={(e) => setFeeAmount(e.target.value)} className="input-field" placeholder="0,00" />
+                  <input type="number" step="0.01" min="0" inputMode="decimal" value={feeAmount} onChange={(e) => setFeeAmount(e.target.value)}
+                    disabled={method === 'PIX_PARCELADO'} title={method === 'PIX_PARCELADO' ? 'Pix parcelado não tem taxa' : undefined}
+                    className="input-field disabled:opacity-40" placeholder="0,00" />
                 </div>
               </div>
+              {method === 'PIX_PARCELADO' && plan && (
+                <PixScheduleEditor plan={plan} total={parseFloat(grossAmount) || 0} onChange={setPlan} />
+              )}
               {method === 'CARTAO_CREDITO' && (
                 <div className="flex items-center gap-2">
                   <label className="text-xs font-medium text-charcoal-600 dark:text-charcoal-400 uppercase tracking-wide">Parcelas</label>
@@ -572,7 +610,22 @@ interface EditItem {
   productName: string;
   productSku: string;
   quantity: number;
-  effectivePrice: number;
+  basePrice: number;                    // preço por unidade ANTES do desconto
+  discountInput: string;                // desconto digitado (R$ por unidade ou %)
+  discountMode: 'VALOR' | 'PERCENT';
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Desconto por unidade em R$ (converte de % quando o modo é percentual). */
+function itemDiscount(i: EditItem): number {
+  const v = parseFloat(i.discountInput);
+  if (isNaN(v) || v <= 0) return 0;
+  return i.discountMode === 'PERCENT' ? round2(i.basePrice * Math.min(v, 100) / 100) : round2(v);
+}
+/** Preço final por unidade (base - desconto, nunca negativo). */
+function itemFinal(i: EditItem): number {
+  return round2(Math.max(0, i.basePrice - itemDiscount(i)));
 }
 
 // Linha de pagamento no formulário de confirmação (valores como string do input).
@@ -581,6 +634,22 @@ interface PayLine {
   amount: string;
   fee: string;
   installments: string;  // nº de parcelas (só usado no cartão de crédito)
+  plan?: PixPlan;        // cronograma (só no Pix parcelado)
+}
+
+/**
+ * Mantém o cronograma do Pix parcelado coerente com a linha: cria ao escolher a
+ * forma (sem taxa), acompanha o valor enquanto estiver no automático e descarta
+ * ao trocar para outra forma.
+ */
+function syncPlan(prev: PayLine, next: PayLine): PayLine {
+  if (next.method !== 'PIX_PARCELADO') return next.plan ? { ...next, plan: undefined } : next;
+  const total = parseFloat(next.amount) || 0;
+  if (!next.plan) return { ...next, fee: '', plan: buildPlan(total, 2) };
+  if (next.plan.auto && prev.amount !== next.amount) {
+    return { ...next, plan: buildPlan(total, next.plan.rows.length, next.plan) };
+  }
+  return next;
 }
 
 function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
@@ -590,13 +659,19 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
   const fb = useFeedback();
   const isCreate = order === null;
   const [items, setItems] = useState<EditItem[]>(
-    (order?.items ?? []).map((i) => ({
-      productId: i.productId ?? '',
-      productName: i.productName,
-      productSku: i.productSku,
-      quantity: i.quantity,
-      effectivePrice: i.effectivePrice,
-    }))
+    (order?.items ?? []).map((i) => {
+      const disc = i.discountAmount ?? 0;
+      return {
+        productId: i.productId ?? '',
+        productName: i.productName,
+        productSku: i.productSku,
+        quantity: i.quantity,
+        // effectivePrice vem já com o desconto; o preço base é o que existia antes dele.
+        basePrice: round2(i.effectivePrice + disc),
+        discountInput: disc > 0 ? String(disc) : '',
+        discountMode: 'VALOR' as const,
+      };
+    })
   );
   const [customerId, setCustomerId] = useState<string>((order as any)?.customerId ?? '');
   const [customerName, setCustomerName] = useState(order?.customerName ?? '');
@@ -613,7 +688,7 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
   const [payments, setPayments] = useState<PayLine[]>([{ method: 'PIX', amount: '', fee: '', installments: '1' }]);
 
   function updatePayLine(idx: number, patch: Partial<PayLine>) {
-    setPayments((prev) => prev.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
+    setPayments((prev) => prev.map((l, i) => (i === idx ? syncPlan(l, { ...l, ...patch }) : l)));
   }
   function addPayLine() {
     setPayments((prev) => [...prev, { method: 'PIX', amount: '', fee: '', installments: '1' }]);
@@ -645,7 +720,11 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
   }
 
   const total = useMemo(
-    () => items.reduce((s, i) => s + i.effectivePrice * i.quantity, 0),
+    () => items.reduce((s, i) => s + itemFinal(i) * i.quantity, 0),
+    [items]
+  );
+  const totalDiscount = useMemo(
+    () => items.reduce((s, i) => s + itemDiscount(i) * i.quantity, 0),
     [items]
   );
 
@@ -661,11 +740,24 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
   function removeItem(idx: number) {
     setItems((prev) => prev.filter((_, i) => i !== idx));
   }
+  // Alterna o desconto entre R$ e %, convertendo o valor para manter o mesmo desconto.
+  function toggleDiscountMode(idx: number) {
+    setItems((prev) => prev.map((it, i) => {
+      if (i !== idx) return it;
+      const d = itemDiscount(it);
+      if (it.discountMode === 'VALOR') {
+        const pct = it.basePrice > 0 ? round2((d / it.basePrice) * 100) : 0;
+        return { ...it, discountMode: 'PERCENT', discountInput: d > 0 ? String(pct) : '' };
+      }
+      return { ...it, discountMode: 'VALOR', discountInput: d > 0 ? String(d) : '' };
+    }));
+  }
   function addItem() {
     const p = products.find((x) => x.id === addProductId);
     if (!p) return;
     setItems((prev) => [...prev, {
-      productId: p.id, productName: p.name, productSku: p.sku, quantity: 1, effectivePrice: p.salePrice,
+      productId: p.id, productName: p.name, productSku: p.sku, quantity: 1,
+      basePrice: p.salePrice, discountInput: '', discountMode: 'VALOR',
     }]);
     setAddProductId('');
   }
@@ -673,6 +765,20 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
   async function handleSave(resolve: 'CONFIRMADO' | 'CANCELADO' | null) {
     setError(null);
     if (items.length === 0) { setError('O pedido precisa ter ao menos um item.'); return; }
+
+    // Desconto por peça: não pode ser negativo nem passar do preço da peça.
+    for (const i of items) {
+      const raw = parseFloat(i.discountInput);
+      if (i.discountInput.trim() !== '' && (isNaN(raw) || raw < 0)) {
+        setError(`Desconto inválido em "${i.productName}".`); return;
+      }
+      if (i.discountMode === 'PERCENT' && raw > 100) {
+        setError(`O desconto de "${i.productName}" não pode passar de 100%.`); return;
+      }
+      if (itemDiscount(i) > i.basePrice) {
+        setError(`O desconto de "${i.productName}" não pode ser maior que o preço da peça.`); return;
+      }
+    }
 
     // resolve = ação de resolução: CONFIRMADO, CANCELADO ou null (apenas salvar).
     // Confirmar e cancelar exigem nome + telefone (usados no aviso via WhatsApp).
@@ -689,8 +795,11 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
           .map((l) => ({
             method: l.method,
             amount: parseFloat(l.amount),
-            fee: l.fee.trim() ? parseFloat(l.fee) : 0,
-            installments: l.method === 'CARTAO_CREDITO' ? Math.max(1, parseInt(l.installments, 10) || 1) : 1,
+            fee: l.method === 'PIX_PARCELADO' ? 0 : (l.fee.trim() ? parseFloat(l.fee) : 0),
+            installments: l.method === 'CARTAO_CREDITO'
+              ? Math.max(1, parseInt(l.installments, 10) || 1)
+              : l.method === 'PIX_PARCELADO' ? (l.plan?.rows.length ?? 2) : 1,
+            plan: l.method === 'PIX_PARCELADO' ? l.plan : undefined,
           }))
           .filter((l) => l.amount || l.fee)  // ignora linhas totalmente em branco
       : [];
@@ -702,6 +811,10 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
       if (isNaN(l.fee) || l.fee < 0) {
         setError('A taxa não pode ser negativa.');
         return;
+      }
+      if (l.method === 'PIX_PARCELADO') {
+        const planErr = validatePlan(l.plan, l.amount);
+        if (planErr) { setError(planErr); return; }
       }
       if (l.fee > l.amount) {
         setError('A taxa não pode ser maior que o valor recebido.');
@@ -728,7 +841,8 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
     const payloadItems = items.map((i) => ({
       productId: i.productId,
       quantity: i.quantity,
-      effectivePrice: i.effectivePrice,
+      effectivePrice: i.basePrice,          // preço antes do desconto
+      discountAmount: itemDiscount(i),      // por unidade; o backend abate e grava o preço final
     }));
 
     // Abre a aba do WhatsApp AGORA, ainda dentro do gesto de clique, para não
@@ -780,6 +894,7 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
               grossAmount: l.amount,
               feeAmount: l.fee || 0,
               installments: l.installments,
+              ...(l.plan ? { schedule: planPayload(l.plan) } : {}),
             });
           } catch (payErr: any) {
             const label = PAYMENT_METHODS.find((m) => m.value === l.method)?.label ?? l.method;
@@ -802,7 +917,7 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
           customerPhone: customerPhone.trim() || null,
           totalAmount: total,
           items: items.map((i) => ({
-            productName: i.productName, quantity: i.quantity, effectivePrice: i.effectivePrice,
+            productName: i.productName, quantity: i.quantity, effectivePrice: itemFinal(i),
           })),
         }, waWindow);
       }
@@ -881,7 +996,7 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
                     <button onClick={() => removeItem(idx)} title="Remover"
                       className="shrink-0 text-charcoal-300 hover:text-red-500 transition-colors px-1">✕</button>
                   </div>
-                  {/* Linha 2: qtd, preço e subtotal */}
+                  {/* Linha 2: qtd, preço, desconto por peça e subtotal */}
                   <div className="mt-2 flex items-center gap-2 flex-wrap">
                     <div className="flex items-center gap-1">
                       <span className="text-[10px] text-charcoal-400 uppercase">Qtd</span>
@@ -891,12 +1006,32 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
                     </div>
                     <div className="flex items-center gap-1">
                       <span className="text-[10px] text-charcoal-400 uppercase">R$</span>
-                      <input type="number" min={0} step="0.01" value={item.effectivePrice}
-                        onChange={(e) => updateItem(idx, { effectivePrice: parseFloat(e.target.value) || 0 })}
+                      <input type="number" min={0} step="0.01" inputMode="decimal" value={item.basePrice}
+                        onChange={(e) => updateItem(idx, { basePrice: parseFloat(e.target.value) || 0 })}
                         className="w-20 rounded border border-charcoal-200 dark:border-charcoal-600 bg-white dark:bg-charcoal-900 px-2 py-1 text-sm text-right" />
                     </div>
-                    <span className="ml-auto text-sm font-medium text-charcoal-700 dark:text-charcoal-200">
-                      {BRL.format(item.effectivePrice * item.quantity)}
+                    <div className="flex items-center gap-1">
+                      <span className="text-[10px] text-charcoal-400 uppercase">Desc.</span>
+                      <input type="number" min={0} step="0.01" inputMode="decimal" value={item.discountInput} placeholder="0"
+                        onChange={(e) => updateItem(idx, { discountInput: e.target.value })}
+                        className={`w-16 rounded border bg-white dark:bg-charcoal-900 px-2 py-1 text-sm text-right ${
+                          itemDiscount(item) > item.basePrice
+                            ? 'border-red-400' : 'border-charcoal-200 dark:border-charcoal-600'}`} />
+                      <button type="button" onClick={() => toggleDiscountMode(idx)}
+                        title="Alternar desconto entre R$ e %"
+                        className="rounded border border-charcoal-200 dark:border-charcoal-600 px-2 py-1 text-xs font-semibold text-gold hover:border-gold">
+                        {item.discountMode === 'PERCENT' ? '%' : 'R$'}
+                      </button>
+                    </div>
+                    <span className="ml-auto text-right">
+                      <span className="block text-sm font-medium text-charcoal-700 dark:text-charcoal-200">
+                        {BRL.format(itemFinal(item) * item.quantity)}
+                      </span>
+                      {itemDiscount(item) > 0 && (
+                        <span className="block text-[10px] text-emerald-600 dark:text-emerald-400">
+                          desc. {BRL.format(itemDiscount(item))}/un → {BRL.format(itemFinal(item))}/un
+                        </span>
+                      )}
                     </span>
                   </div>
                 </div>
@@ -923,6 +1058,12 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
           </div>
 
           {/* Total */}
+          {totalDiscount > 0 && (
+            <div className="flex justify-between items-center text-xs text-emerald-600 dark:text-emerald-400">
+              <span>Descontos concedidos</span>
+              <span>− {BRL.format(totalDiscount)}</span>
+            </div>
+          )}
           <div className="flex justify-between items-center pt-2 border-t border-charcoal-100 dark:border-charcoal-700">
             <span className="text-sm text-charcoal-500 dark:text-charcoal-400">Total</span>
             <span className="text-lg font-serif font-semibold text-charcoal-800 dark:text-cream-200">{BRL.format(total)}</span>
@@ -937,7 +1078,10 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
               {/* Preenche a primeira linha com o total restante (pagamento único integral) */}
               {payTotal === 0 && (
                 <button type="button"
-                  onClick={() => setPayments([{ method: payments[0]?.method ?? 'PIX', amount: total ? total.toFixed(2) : '', fee: '', installments: payments[0]?.installments ?? '1' }])}
+                  onClick={() => setPayments([syncPlan(payments[0], {
+                    method: payments[0]?.method ?? 'PIX', amount: total ? total.toFixed(2) : '', fee: '',
+                    installments: payments[0]?.installments ?? '1', plan: payments[0]?.plan,
+                  })])}
                   className="text-[11px] text-gold hover:underline">
                   Pago integralmente
                 </button>
@@ -970,10 +1114,16 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
                       className="w-full rounded border border-charcoal-200 dark:border-charcoal-600 bg-white dark:bg-charcoal-900 px-2 py-1.5 text-sm text-right" />
                     <input type="number" step="0.01" min="0" value={line.fee} placeholder="0,00"
                       onChange={(e) => updatePayLine(idx, { fee: e.target.value })}
-                      className="w-full rounded border border-charcoal-200 dark:border-charcoal-600 bg-white dark:bg-charcoal-900 px-2 py-1.5 text-sm text-right" />
+                      disabled={line.method === 'PIX_PARCELADO'}
+                      title={line.method === 'PIX_PARCELADO' ? 'Pix parcelado não tem taxa' : undefined}
+                      className="w-full rounded border border-charcoal-200 dark:border-charcoal-600 bg-white dark:bg-charcoal-900 px-2 py-1.5 text-sm text-right disabled:opacity-40" />
                     <button type="button" onClick={() => removePayLine(idx)} title="Remover forma"
                       className="justify-self-center text-charcoal-300 hover:text-red-500 transition-colors">✕</button>
                   </div>
+                  {line.method === 'PIX_PARCELADO' && line.plan && (
+                    <PixScheduleEditor plan={line.plan} total={amountNum}
+                      onChange={(plan) => updatePayLine(idx, { plan })} />
+                  )}
                   {isCredit && (
                     <div className="flex items-center gap-2 pl-1">
                       <span className="text-[10px] text-charcoal-400 uppercase">Parcelas</span>

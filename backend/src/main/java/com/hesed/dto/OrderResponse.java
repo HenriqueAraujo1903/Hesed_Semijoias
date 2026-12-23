@@ -32,7 +32,8 @@ public class OrderResponse {
         private String productName;
         private String productCategory;
         private BigDecimal unitPrice;
-        private BigDecimal effectivePrice;
+        private BigDecimal effectivePrice;   // preço FINAL cobrado (já com o desconto)
+        private BigDecimal discountAmount;   // desconto manual por unidade (R$)
         private BigDecimal subtotal;   // effectivePrice * quantity
         private BigDecimal costPrice;
         private Integer quantity;
@@ -48,6 +49,7 @@ public class OrderResponse {
             i.setProductCategory(oi.getProductCategory());
             i.setUnitPrice(oi.getUnitPrice());
             i.setEffectivePrice(oi.getEffectivePrice());
+            i.setDiscountAmount(oi.getDiscountAmount() != null ? oi.getDiscountAmount() : BigDecimal.ZERO);
             int qty = oi.getQuantity() != null ? oi.getQuantity() : 1;
             i.setSubtotal(oi.getEffectivePrice() != null
                     ? oi.getEffectivePrice().multiply(java.math.BigDecimal.valueOf(qty)) : null);

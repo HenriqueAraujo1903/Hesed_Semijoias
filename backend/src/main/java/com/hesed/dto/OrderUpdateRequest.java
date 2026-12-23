@@ -33,5 +33,7 @@ public class OrderUpdateRequest {
         /** Preço efetivo por unidade (pode ser ajustado na negociação). Opcional:
          *  se ausente, o backend usa o preço atual do produto (com promoção se houver). */
         private BigDecimal effectivePrice;
+        /** Desconto por unidade (R$), abatido do preço acima. Opcional (default 0). */
+        private BigDecimal discountAmount;
     }
 }

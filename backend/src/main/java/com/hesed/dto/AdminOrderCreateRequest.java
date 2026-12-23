@@ -33,5 +33,7 @@ public class AdminOrderCreateRequest {
         private Integer quantity;
         /** Preço efetivo por unidade. Se ausente, usa o preço atual do produto (com promoção). */
         private BigDecimal effectivePrice;
+        /** Desconto por unidade (R$), abatido do preço acima. Opcional (default 0). */
+        private BigDecimal discountAmount;
     }
 }

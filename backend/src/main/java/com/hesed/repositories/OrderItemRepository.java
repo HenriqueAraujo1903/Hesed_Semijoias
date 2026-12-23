@@ -114,7 +114,7 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, UUID> {
     // ---- Desconto concedido em itens que estavam em promoção ----
     // Quanto de "preço cheio" foi abdicado: SUM((unitPrice - effectivePrice) * qty)
     // apenas para itens com wasPromotion = true. Retorna 0 se não houver.
-    @Query("SELECT COALESCE(SUM((oi.unitPrice - oi.effectivePrice) * oi.quantity),0) " +
+    @Query("SELECT COALESCE(SUM((oi.unitPrice - oi.effectivePrice - oi.discountAmount) * oi.quantity),0) " +
            "FROM OrderItem oi JOIN oi.order o " +
            "WHERE o.status = :status AND o.orderedAt >= :from AND o.orderedAt <= :to " +
            "AND (:allCategories = true OR oi.productCategory = :category) " +
@@ -124,6 +124,15 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, UUID> {
                                          @Param("to") LocalDateTime to,
                                          @Param("allCategories") boolean allCategories,
                                          @Param("category") String category);
+
+    // Soma dos descontos MANUAIS por peça (R$ por unidade x quantidade) em pedidos
+    // do status/período. Alimenta as linhas de desconto do DRE.
+    @Query("SELECT COALESCE(SUM(oi.discountAmount * oi.quantity),0) " +
+           "FROM OrderItem oi JOIN oi.order o " +
+           "WHERE o.status = :status AND o.orderedAt >= :from AND o.orderedAt <= :to")
+    java.math.BigDecimal manualDiscounts(@Param("status") String status,
+                                         @Param("from") LocalDateTime from,
+                                         @Param("to") LocalDateTime to);
 
     // ---- KPIs agregados ----
     // Retorna: [receita, custo, qtde itens, nº pedidos distintos]

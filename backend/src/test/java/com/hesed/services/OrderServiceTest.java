@@ -292,4 +292,87 @@ class OrderServiceTest {
         assertThat(it.getCostPrice()).isEqualByComparingTo("30.00");       // custo entra na margem do dashboard
         assertThat(sale.getTotalAmount()).isEqualByComparingTo("540.00");  // 180 * 3
     }
+
+    // ---- Desconto manual por peça ----
+
+    private com.hesed.dto.AdminOrderCreateRequest discountReq(UUID productId, int qty,
+            java.math.BigDecimal base, java.math.BigDecimal discount) {
+        var req = directReq(productId, qty, base);
+        req.getItems().get(0).setDiscountAmount(discount);
+        return req;
+    }
+
+    private UUID productForDiscount(String sale, String cost) {
+        lenient().when(orderRepository.existsByOrderNumber(any())).thenReturn(false);
+        lenient().when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+        UUID pid = UUID.randomUUID();
+        lenient().when(productRepository.findById(pid)).thenReturn(Optional.of(com.hesed.models.Product.builder()
+                .id(pid).sku("DS-1").name("Colar").category("Colar")
+                .salePrice(new java.math.BigDecimal(sale)).costPrice(new java.math.BigDecimal(cost)).build()));
+        lenient().when(promotionRepository.findActiveByProduct(any(), any())).thenReturn(java.util.List.of());
+        return pid;
+    }
+
+    @Test
+    @DisplayName("desconto por peça: effectivePrice = preço - desconto; total = final x qtd; custo e preço cheio intactos")
+    void discount_reducesEffectivePriceAndTotal() {
+        UUID pid = productForDiscount("100.00", "20.00");
+        var resp = orderService.createDirect(discountReq(pid, 3, null, new java.math.BigDecimal("12.50")));
+        var it = resp.getItems().get(0);
+        assertThat(it.getUnitPrice()).isEqualByComparingTo("100.00");      // preço cheio preservado
+        assertThat(it.getDiscountAmount()).isEqualByComparingTo("12.50");   // desconto por unidade
+        assertThat(it.getEffectivePrice()).isEqualByComparingTo("87.50");   // preço final cobrado
+        assertThat(it.getCostPrice()).isEqualByComparingTo("20.00");        // custo não muda (margem cai)
+        assertThat(it.getSubtotal()).isEqualByComparingTo("262.50");        // 87,50 x 3
+        assertThat(resp.getTotalAmount()).isEqualByComparingTo("262.50");
+    }
+
+    @Test
+    @DisplayName("desconto por peça: abate do preço negociado (override), não do preço cheio")
+    void discount_appliesOverOverridePrice() {
+        UUID pid = productForDiscount("100.00", "20.00");
+        var resp = orderService.createDirect(discountReq(pid, 1,
+                new java.math.BigDecimal("90.00"), new java.math.BigDecimal("10.00")));
+        assertThat(resp.getItems().get(0).getEffectivePrice()).isEqualByComparingTo("80.00");
+        assertThat(resp.getItems().get(0).getUnitPrice()).isEqualByComparingTo("100.00");
+    }
+
+    @Test
+    @DisplayName("sem desconto: discountAmount = 0 e nada muda (compatibilidade)")
+    void discount_absentMeansZero() {
+        UUID pid = productForDiscount("100.00", "20.00");
+        var resp = orderService.createDirect(discountReq(pid, 1, null, null));
+        assertThat(resp.getItems().get(0).getDiscountAmount()).isEqualByComparingTo("0");
+        assertThat(resp.getItems().get(0).getEffectivePrice()).isEqualByComparingTo("100.00");
+    }
+
+    @Test
+    @DisplayName("desconto igual ao preço (peça de cortesia) é permitido; preço final = 0")
+    void discount_equalToPriceAllowed() {
+        UUID pid = productForDiscount("100.00", "20.00");
+        var resp = orderService.createDirect(discountReq(pid, 1, null, new java.math.BigDecimal("100.00")));
+        assertThat(resp.getItems().get(0).getEffectivePrice()).isEqualByComparingTo("0");
+        assertThat(resp.getTotalAmount()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    @DisplayName("desconto maior que o preço da peça é recusado")
+    void discount_greaterThanPriceRejected() {
+        UUID pid = productForDiscount("100.00", "20.00");
+        assertThatThrownBy(() -> orderService.createDirect(
+                discountReq(pid, 1, null, new java.math.BigDecimal("100.01"))))
+                .isInstanceOf(RuntimeException.class)
+                .hasMessageContaining("maior que o preço");
+        verify(orderRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("desconto negativo é recusado")
+    void discount_negativeRejected() {
+        UUID pid = productForDiscount("100.00", "20.00");
+        assertThatThrownBy(() -> orderService.createDirect(
+                discountReq(pid, 1, null, new java.math.BigDecimal("-1"))))
+                .isInstanceOf(RuntimeException.class)
+                .hasMessageContaining("negativo");
+    }
 }

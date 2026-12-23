@@ -73,7 +73,7 @@ public class OrderService {
         for (UUID productId : request.getProductIds()) {
             Product product = productRepository.findById(productId)
                     .orElseThrow(() -> new RuntimeException("Produto não encontrado: " + productId));
-            order.getItems().add(buildSnapshotItem(order, product, 1, null, now));
+            order.getItems().add(buildSnapshotItem(order, product, 1, null, null, now));
         }
 
         recalcTotal(order);
@@ -121,7 +121,7 @@ public class OrderService {
             Product product = productRepository.findById(reqItem.getProductId())
                     .orElseThrow(() -> new RuntimeException("Produto não encontrado: " + reqItem.getProductId()));
             int qty = (reqItem.getQuantity() != null && reqItem.getQuantity() >= 1) ? reqItem.getQuantity() : 1;
-            order.getItems().add(buildSnapshotItem(order, product, qty, reqItem.getEffectivePrice(), now));
+            order.getItems().add(buildSnapshotItem(order, product, qty, reqItem.getEffectivePrice(), reqItem.getDiscountAmount(), now));
         }
 
         recalcTotal(order);
@@ -169,7 +169,7 @@ public class OrderService {
                     .orElseThrow(() -> new RuntimeException("Produto não encontrado: " + reqItem.getProductId()));
 
             int qty = (reqItem.getQuantity() != null && reqItem.getQuantity() >= 1) ? reqItem.getQuantity() : 1;
-            OrderItem item = buildSnapshotItem(order, product, qty, reqItem.getEffectivePrice(), now);
+            OrderItem item = buildSnapshotItem(order, product, qty, reqItem.getEffectivePrice(), reqItem.getDiscountAmount(), now);
             // Se o produto já estava no pedido, mantém o custo do snapshot original
             BigDecimal preservedCost = originalCostByProduct.get(product.getId());
             if (preservedCost != null) {
@@ -239,9 +239,12 @@ public class OrderService {
     // ---- helpers ----
 
     /** Constrói um OrderItem com snapshot de produto/promoção. Se overridePrice
-     *  for informado, usa-o como effectivePrice (negociação manual). */
+     *  for informado, usa-o como preço base (negociação manual). O desconto por
+     *  unidade (opcional) é abatido do preço base e o resultado vira o
+     *  effectivePrice (preço final cobrado). */
     private OrderItem buildSnapshotItem(Order order, Product product, int quantity,
-                                        BigDecimal overridePrice, LocalDateTime now) {
+                                        BigDecimal overridePrice, BigDecimal discountAmount,
+                                        LocalDateTime now) {
         List<Promotion> activePromos = promotionRepository.findActiveByProduct(product.getId(), now);
         Promotion promo = activePromos.isEmpty() ? null : activePromos.get(0);
 
@@ -268,6 +271,18 @@ public class OrderService {
             effectivePrice = overridePrice;
         }
 
+        // Desconto manual por peça: abate do preço base; não pode passar do preço.
+        BigDecimal discount = discountAmount != null
+                ? discountAmount.setScale(2, java.math.RoundingMode.HALF_UP) : BigDecimal.ZERO;
+        if (discount.signum() < 0) {
+            throw new RuntimeException("O desconto não pode ser negativo.");
+        }
+        if (discount.compareTo(effectivePrice) > 0) {
+            throw new RuntimeException("O desconto de \"" + product.getName()
+                    + "\" não pode ser maior que o preço da peça.");
+        }
+        effectivePrice = effectivePrice.subtract(discount);
+
         return OrderItem.builder()
                 .order(order)
                 .product(product)
@@ -276,6 +291,7 @@ public class OrderService {
                 .productCategory(product.getCategory())
                 .unitPrice(unitPrice)
                 .effectivePrice(effectivePrice)
+                .discountAmount(discount)
                 .costPrice(product.getCostPrice())
                 .quantity(quantity)
                 .wasPromotion(wasPromotion)

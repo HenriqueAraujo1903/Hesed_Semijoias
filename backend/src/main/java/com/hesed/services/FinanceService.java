@@ -28,7 +28,8 @@ import java.util.UUID;
 public class FinanceService {
 
     private static final List<String> PAYMENT_METHODS = List.of(
-            "PIX", "CARTAO_CREDITO", "CARTAO_DEBITO", "DINHEIRO", "BOLETO", "TRANSFERENCIA");
+            "PIX", "PIX_PARCELADO", "CARTAO_CREDITO", "CARTAO_DEBITO", "DINHEIRO", "BOLETO", "TRANSFERENCIA");
+    private static final int MAX_PIX_INSTALLMENTS = 24;
 
     private final ExpenseRepository expenseRepository;
     private final ExpenseCategoryRepository expenseCategoryRepository;
@@ -40,6 +41,7 @@ public class FinanceService {
     private final SupplierRepository supplierRepository;
     private final ConsignmentRepository consignmentRepository;
     private final AnalyticsService analyticsService;
+    private final OrderItemRepository orderItemRepository;
 
     public FinanceService(ExpenseRepository expenseRepository,
                           ExpenseCategoryRepository expenseCategoryRepository,
@@ -50,7 +52,8 @@ public class FinanceService {
                           OrderRepository orderRepository,
                           SupplierRepository supplierRepository,
                           ConsignmentRepository consignmentRepository,
-                          AnalyticsService analyticsService) {
+                          AnalyticsService analyticsService,
+                          OrderItemRepository orderItemRepository) {
         this.expenseRepository = expenseRepository;
         this.expenseCategoryRepository = expenseCategoryRepository;
         this.installmentRepository = installmentRepository;
@@ -61,6 +64,7 @@ public class FinanceService {
         this.supplierRepository = supplierRepository;
         this.consignmentRepository = consignmentRepository;
         this.analyticsService = analyticsService;
+        this.orderItemRepository = orderItemRepository;
     }
 
     // ===========================================================================
@@ -315,6 +319,19 @@ public class FinanceService {
             installments = req.getInstallments();
         }
 
+        // Pix parcelado: o cliente paga em várias transferências, em datas e valores
+        // combinados. Cada parcela vira um recebível na sua data (como o cartão parcelado).
+        List<PaymentRequest.ScheduleItem> pixSchedule = null;
+        if ("PIX_PARCELADO".equals(method)) {
+            if (fee.signum() > 0) {
+                throw new RuntimeException("Pix parcelado não tem taxa. Deixe a taxa em branco.");
+            }
+            pixSchedule = validatePixSchedule(req.getSchedule(), gross);
+            installments = pixSchedule.size();
+        } else if (req.getSchedule() != null && !req.getSchedule().isEmpty()) {
+            throw new RuntimeException("O cronograma de datas só vale para Pix parcelado.");
+        }
+
         BigDecimal net = gross.subtract(fee);
         LocalDateTime paidAt = req.getPaidAt() != null ? req.getPaidAt() : LocalDateTime.now();
 
@@ -329,7 +346,7 @@ public class FinanceService {
                 .notes(trimToNull(req.getNotes()))
                 .build();
 
-        buildSettlements(payment, method, installments, net, paidAt.toLocalDate());
+        buildSettlements(payment, method, installments, net, paidAt.toLocalDate(), pixSchedule);
         paymentRepository.save(payment);
 
         return buildOrderPaymentSummary(order);
@@ -345,8 +362,21 @@ public class FinanceService {
      * de centavos ajustada na última.
      */
     private void buildSettlements(Payment payment, String method, int installments,
-                                  BigDecimal net, LocalDate saleDate) {
-        if ("CARTAO_CREDITO".equals(method)) {
+                                  BigDecimal net, LocalDate saleDate,
+                                  List<PaymentRequest.ScheduleItem> pixSchedule) {
+        if ("PIX_PARCELADO".equals(method)) {
+            // Uma liquidação por parcela, na data e no valor informados.
+            int n = 1;
+            for (PaymentRequest.ScheduleItem it : pixSchedule) {
+                payment.getSettlements().add(PaymentSettlement.builder()
+                        .payment(payment)
+                        .installmentNumber(n++)
+                        .netAmount(it.getAmount())
+                        .expectedDate(it.getDate())
+                        .status("PENDENTE")
+                        .build());
+            }
+        } else if ("CARTAO_CREDITO".equals(method)) {
             BigDecimal base = net.divide(BigDecimal.valueOf(installments), 2, RoundingMode.HALF_UP);
             BigDecimal accumulated = BigDecimal.ZERO;
             for (int n = 1; n <= installments; n++) {
@@ -375,6 +405,42 @@ public class FinanceService {
                     .status("PENDENTE")
                     .build());
         }
+    }
+
+    /**
+     * Valida o cronograma do Pix parcelado e devolve as parcelas ordenadas por
+     * data, com os valores em 2 casas. Exige: 2 a 24 parcelas, data e valor > 0
+     * em todas, e soma igual ao valor total do pagamento.
+     */
+    private List<PaymentRequest.ScheduleItem> validatePixSchedule(
+            List<PaymentRequest.ScheduleItem> schedule, BigDecimal gross) {
+        if (schedule == null || schedule.size() < 2) {
+            throw new RuntimeException("Pix parcelado precisa de ao menos 2 parcelas, cada uma com data e valor.");
+        }
+        if (schedule.size() > MAX_PIX_INSTALLMENTS) {
+            throw new RuntimeException("Pix parcelado aceita no máximo " + MAX_PIX_INSTALLMENTS + " parcelas.");
+        }
+        List<PaymentRequest.ScheduleItem> result = new ArrayList<>();
+        BigDecimal sum = BigDecimal.ZERO;
+        for (PaymentRequest.ScheduleItem it : schedule) {
+            if (it == null || it.getDate() == null) {
+                throw new RuntimeException("Informe a data de todas as parcelas do Pix.");
+            }
+            if (it.getAmount() == null || scale(it.getAmount()).signum() <= 0) {
+                throw new RuntimeException("Cada parcela do Pix precisa de um valor maior que zero.");
+            }
+            PaymentRequest.ScheduleItem copy = new PaymentRequest.ScheduleItem();
+            copy.setDate(it.getDate());
+            copy.setAmount(scale(it.getAmount()));
+            sum = sum.add(copy.getAmount());
+            result.add(copy);
+        }
+        if (sum.compareTo(gross) != 0) {
+            throw new RuntimeException("A soma das parcelas (R$ " + sum.toPlainString()
+                    + ") deve ser igual ao valor do pagamento (R$ " + gross.toPlainString() + ").");
+        }
+        result.sort(java.util.Comparator.comparing(PaymentRequest.ScheduleItem::getDate));
+        return result;
     }
 
     /** Próximo dia útil após a data (pula sábado e domingo; feriados não considerados). */
@@ -532,6 +598,9 @@ public class FinanceService {
         SalesAnalyticsResponse sales = analyticsService.sales(
                 "CONFIRMADO", "month", fromDt, toDt, null, false);
         BigDecimal revenue = nz(sales.getKpis().getRevenue());
+        // Descontos manuais por peça: a receita acima já vem LÍQUIDA (o effectivePrice
+        // do item é o preço pós-desconto). Mostramos o bruto e o desconto só para leitura.
+        BigDecimal discounts = nz(orderItemRepository.manualDiscounts("CONFIRMADO", fromDt, toDt));
         BigDecimal cogs = nz(sales.getKpis().getCost());
         BigDecimal grossMargin = revenue.subtract(cogs);
 
@@ -567,6 +636,8 @@ public class FinanceService {
         r.setYear(year);
         r.setMonth(month);
         r.setRevenue(scale(revenue));
+        r.setDiscounts(scale(discounts));
+        r.setGrossRevenue(scale(revenue.add(discounts)));
         r.setCogs(scale(cogs));
         r.setGrossMargin(scale(grossMargin));
         r.setGrossMarginPercent(percent(grossMargin, revenue));

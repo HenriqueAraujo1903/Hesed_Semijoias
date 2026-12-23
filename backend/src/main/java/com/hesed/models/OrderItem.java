@@ -57,6 +57,17 @@ public class OrderItem {
     @Column(name = "effective_price", nullable = false, precision = 10, scale = 2)
     private BigDecimal effectivePrice;
 
+    /**
+     * Desconto manual concedido POR UNIDADE (R$), lançado ao fechar o pedido.
+     * O {@code effectivePrice} já é o preço FINAL (abatido o desconto), então
+     * total, caixa, DRE e dashboards continuam corretos sem mudar nenhuma conta.
+     * Este campo só registra quanto foi abatido, para o DRE mostrar os descontos.
+     */
+    @Column(name = "discount_amount", nullable = false, precision = 10, scale = 2,
+            columnDefinition = "numeric(10,2) default 0")
+    @Builder.Default
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+
     /** Custo do produto no momento do pedido (para margem no dashboard). */
     @Column(name = "cost_price", precision = 10, scale = 2)
     private BigDecimal costPrice;

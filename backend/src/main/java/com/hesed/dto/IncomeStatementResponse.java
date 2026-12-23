@@ -8,7 +8,9 @@ import java.util.List;
 /**
  * DRE simplificada de um período (tipicamente um mês):
  *
- *   Receita de vendas (pedidos CONFIRMADO, inclui consignados)
+ *   Receita bruta = receita de vendas + descontos concedidos (informativo)
+ *   (-) Descontos concedidos por peça (informativo: já abatidos da receita)
+ *   Receita de vendas (pedidos CONFIRMADO, inclui consignados) — LÍQUIDA de descontos
  *   (-) CMV (custo dos produtos vendidos — conta uma única vez)
  *   = Margem bruta
  *   (-) Comissões de consignação (dedução de venda, separada do CMV)
@@ -25,7 +27,9 @@ public class IncomeStatementResponse {
     private int year;
     private int month;
 
-    private BigDecimal revenue;
+    private BigDecimal grossRevenue;     // revenue + discounts (antes dos descontos por peça)
+    private BigDecimal discounts;         // descontos manuais por peça (já abatidos em revenue)
+    private BigDecimal revenue;           // receita líquida; base de todas as contas abaixo
     private BigDecimal cogs;              // CMV
     private BigDecimal grossMargin;       // revenue - cogs
     private BigDecimal grossMarginPercent;

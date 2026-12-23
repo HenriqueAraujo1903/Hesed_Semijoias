@@ -67,6 +67,8 @@ interface CashFlow {
 interface IncomeStatement {
   year: number;
   month: number;
+  grossRevenue?: number;   // receita antes dos descontos por peça
+  discounts?: number;      // descontos por peça (já abatidos em revenue)
   revenue: number;
   cogs: number;
   grossMargin: number;
@@ -642,7 +644,14 @@ function IncomeStatementTab() {
         <Spinner />
       ) : (
         <div className="card p-5 space-y-1 max-w-xl">
-          <DreLine label="Receita de vendas" value={data.revenue} strong />
+          {(data.discounts ?? 0) > 0 && (
+            <>
+              <DreLine label="Receita bruta" value={data.grossRevenue ?? data.revenue + (data.discounts ?? 0)} />
+              <DreLine label="(−) Descontos concedidos" value={-(data.discounts ?? 0)} muted />
+            </>
+          )}
+          <DreLine label={(data.discounts ?? 0) > 0 ? '= Receita líquida de vendas' : 'Receita de vendas'}
+            value={data.revenue} strong divider={(data.discounts ?? 0) > 0} />
           <DreLine label="(−) CMV (custo dos produtos)" value={-data.cogs} muted />
           <DreLine label="= Margem bruta" value={data.grossMargin} percent={data.grossMarginPercent} divider />
           <DreLine label="(−) Comissões de consignação" value={-data.consignmentCommissions} muted />
