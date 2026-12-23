@@ -284,6 +284,66 @@ public class OrderService {
     }
 
     /**
+     * Cria um pedido a partir do checkout do catálogo (cliente autenticado).
+     * Canal = WHATSAPP (histórico); status = PENDENTE; aguarda confirmação via webhook do MP.
+     * O pedido nasce vinculado ao Customer — snapshot de nome/telefone preenchido do cadastro.
+     */
+    @Transactional
+    public Order createForCheckout(com.hesed.models.Customer customer,
+                                   List<UUID> productIds,
+                                   String notes) {
+        if (productIds.size() > MAX_ITEMS_PER_ORDER) {
+            throw new RuntimeException("Pedido excede o número máximo de itens (" + MAX_ITEMS_PER_ORDER + ").");
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+
+        Order order = Order.builder()
+                .orderNumber(generateUniqueOrderNumber())
+                .status("PENDENTE")
+                .channel("WHATSAPP")
+                .orderedAt(now)
+                .notes(trimToNull(notes))
+                .build();
+
+        order.setCustomer(customer);
+        order.setCustomerName(customer.getName());
+        order.setCustomerPhone(customer.getPhone());
+
+        for (UUID productId : productIds) {
+            Product product = productRepository.findById(productId)
+                    .orElseThrow(() -> new RuntimeException("Produto não encontrado: " + productId));
+            order.getItems().add(buildSnapshotItem(order, product, 1, null, now));
+        }
+
+        recalcTotal(order);
+        return orderRepository.save(order);
+    }
+
+    /**
+     * Confirma um pedido a partir de um pagamento aprovado pelo Mercado Pago.
+     * Idempotente: se o pedido já estiver CONFIRMADO, retorna sem erro.
+     */
+    @Transactional
+    public void confirmFromPayment(UUID orderId, String mpPaymentId) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new RuntimeException("Pedido não encontrado: " + orderId));
+
+        if ("CONFIRMADO".equals(order.getStatus())) {
+            return; // idempotente
+        }
+        if ("CANCELADO".equals(order.getStatus())) {
+            throw new RuntimeException("Pedido já cancelado — não pode ser confirmado.");
+        }
+
+        order.setMpPaymentId(mpPaymentId);
+        order.setStatus("CONFIRMADO");
+        order.setResolvedAt(LocalDateTime.now());
+        Order saved = orderRepository.save(order);
+        stockService.consumeForOrder(saved);
+    }
+
+    /**
      * Cria um pedido de VENDA CONSIGNADA já CONFIRMADO (canal CONSIGNADO), para
      * entrar na receita geral. NÃO consome estoque aqui: o estoque consignado já
      * foi baixado da reserva pelo fluxo de consignação (StockService.consumeReserved).

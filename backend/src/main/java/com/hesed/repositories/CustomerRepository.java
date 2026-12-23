@@ -6,11 +6,14 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface CustomerRepository extends JpaRepository<Customer, UUID> {
 
     boolean existsByEmail(String email);
+
+    Optional<Customer> findByEmail(String email);
 
     /** Busca por nome ou telefone (contém), ordenada por nome. */
     @Query("SELECT c FROM Customer c WHERE " +

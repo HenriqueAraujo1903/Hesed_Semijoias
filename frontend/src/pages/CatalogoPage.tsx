@@ -4,6 +4,8 @@ import { useTheme } from '../contexts/ThemeContext';
 import { trackCatalogEvent } from '../services/telemetry';
 import Logo from '../components/Logo';
 import { PRODUCT_PLACEHOLDER, PRODUCT_PLACEHOLDER_WIDE, handleImageError } from '../utils/image';
+import CheckoutModal from '../components/CheckoutModal';
+import { CustomerAuthProvider } from '../contexts/CustomerAuthContext';
 
 interface Product {
   id: string;
@@ -138,6 +140,7 @@ export default function CatalogoPage() {
   const [cartExpanded, setCartExpanded] = useState(false);
   const collapseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const viewTracked = useRef(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
 
   // Limpa o timer ao desmontar
   useEffect(() => () => { if (collapseTimer.current) clearTimeout(collapseTimer.current); }, []);

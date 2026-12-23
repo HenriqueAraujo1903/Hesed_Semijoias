@@ -41,6 +41,15 @@ app:
   cookie:
     secure: ${COOKIE_SECURE:true}
 
+  # Mercado Pago — em produção MP_ACCESS_TOKEN é obrigatório.
+  mp:
+    enabled: ${MP_ENABLED:true}
+    access-token: ${MP_ACCESS_TOKEN}
+    webhook-url: ${MP_WEBHOOK_URL:https://hesedsemijoias.online/api/checkout/webhook}
+    back-url-success: ${MP_BACK_URL_SUCCESS:https://hesedsemijoias.online/catalogo/resultado?payment=success}
+    back-url-failure: ${MP_BACK_URL_FAILURE:https://hesedsemijoias.online/catalogo/resultado?payment=failure}
+    back-url-pending: ${MP_BACK_URL_PENDING:https://hesedsemijoias.online/catalogo/resultado?payment=pending}
+
 logging:
   level:
     root: INFO

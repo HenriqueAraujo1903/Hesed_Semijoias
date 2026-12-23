@@ -47,3 +47,13 @@ app:
   # Em produção/homolog (HTTPS) deve ser true — sobreposto via env/perfil.
   cookie:
     secure: ${COOKIE_SECURE:false}
+
+  # Mercado Pago — desabilitado por padrão até a conta ser criada.
+  # MP_ENABLED=false ativa o modo stub: simula aprovação localmente sem chamar o MP.
+  mp:
+    enabled: ${MP_ENABLED:false}
+    access-token: ${MP_ACCESS_TOKEN:}
+    webhook-url: ${MP_WEBHOOK_URL:}
+    back-url-success: ${MP_BACK_URL_SUCCESS:http://localhost:5173/catalogo/resultado?payment=success}
+    back-url-failure: ${MP_BACK_URL_FAILURE:http://localhost:5173/catalogo/resultado?payment=failure}
+    back-url-pending: ${MP_BACK_URL_PENDING:http://localhost:5173/catalogo/resultado?payment=pending}

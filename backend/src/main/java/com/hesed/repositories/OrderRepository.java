@@ -19,6 +19,16 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
 
     long countByStatus(String status);
 
+    /** Pedidos de um cliente específico, mais recentes primeiro. */
+    @Query("SELECT o FROM Order o WHERE o.customer.id = :customerId ORDER BY o.orderedAt DESC")
+    List<Order> findByCustomerId(@Param("customerId") UUID customerId);
+
+    /** Busca pedido pelo ID da preferência do Mercado Pago. */
+    java.util.Optional<Order> findByMpPreferenceId(String mpPreferenceId);
+
+    /** Busca pedido pelo ID do pagamento aprovado no Mercado Pago. */
+    java.util.Optional<Order> findByMpPaymentId(String mpPaymentId);
+
     // Contagem de pedidos por status dentro de um intervalo (para taxa de conversão).
     // Retorna: [status, quantidade]. from/to sempre concretos (service normaliza).
     @Query("SELECT o.status, COUNT(o.id) FROM Order o " +

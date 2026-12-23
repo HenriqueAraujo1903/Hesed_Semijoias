@@ -83,6 +83,22 @@ public class Order {
     @Column(columnDefinition = "TEXT")
     private String notes;
 
+    // ---- Mercado Pago ----
+
+    /**
+     * ID da preferência criada no Mercado Pago quando o cliente inicia o checkout.
+     * Nulo em pedidos criados manualmente (venda direta, consignação).
+     */
+    @Column(name = "mp_preference_id", length = 100)
+    private String mpPreferenceId;
+
+    /**
+     * ID do pagamento aprovado pelo Mercado Pago, recebido via webhook.
+     * Nulo até que o pagamento seja confirmado.
+     */
+    @Column(name = "mp_payment_id", length = 100)
+    private String mpPaymentId;
+
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     private List<OrderItem> items = new ArrayList<>();

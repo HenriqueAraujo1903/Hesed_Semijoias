@@ -42,6 +42,15 @@ app:
   cookie:
     secure: ${COOKIE_SECURE:false}
 
+  # Mercado Pago — stub ativo em homolog por padrão.
+  mp:
+    enabled: ${MP_ENABLED:false}
+    access-token: ${MP_ACCESS_TOKEN:}
+    webhook-url: ${MP_WEBHOOK_URL:}
+    back-url-success: ${MP_BACK_URL_SUCCESS:http://localhost:5174/catalogo/resultado?payment=success}
+    back-url-failure: ${MP_BACK_URL_FAILURE:http://localhost:5174/catalogo/resultado?payment=failure}
+    back-url-pending: ${MP_BACK_URL_PENDING:http://localhost:5174/catalogo/resultado?payment=pending}
+
 logging:
   level:
     root: INFO
