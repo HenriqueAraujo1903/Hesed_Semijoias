@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import api from '../services/api';
 import { useFeedback } from '../components/Feedback';
 import { buildOrderMessage, sendWhatsAppViaWindow } from '../utils/whatsapp';
+import ProductPicker from '../components/ProductPicker';
 
 interface OrderItem {
   id: string;
@@ -904,12 +905,10 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
 
             {/* Adicionar item do estoque */}
             <div className="flex items-center gap-2 mt-2">
-              <select value={addProductId} onChange={(e) => setAddProductId(e.target.value)} className="input-field py-1.5 text-sm flex-1">
-                <option value="">+ Adicionar item do estoque...</option>
-                {availableProducts.map((p) => (
-                  <option key={p.id} value={p.id}>{p.sku} — {p.name} ({BRL.format(p.salePrice)})</option>
-                ))}
-              </select>
+              <ProductPicker products={availableProducts} value={addProductId} onChange={setAddProductId}
+                placeholder="+ Adicionar item do estoque (buscar por nome ou SKU)..."
+                inputClassName="input-field py-1.5 text-sm"
+                meta={(p) => (p.salePrice != null ? BRL.format(p.salePrice) : null)} />
               <button onClick={addItem} disabled={!addProductId}
                 className="rounded-lg bg-charcoal-100 dark:bg-charcoal-700 px-3 py-1.5 text-sm text-charcoal-600 dark:text-charcoal-300 hover:bg-gold hover:text-white transition-all disabled:opacity-40">
                 Adicionar

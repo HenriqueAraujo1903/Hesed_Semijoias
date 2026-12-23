@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import api from '../services/api';
 import BannerUploader from '../components/BannerUploader';
 import { useFeedback } from '../components/Feedback';
+import ProductPicker from '../components/ProductPicker';
 import { PRODUCT_PLACEHOLDER, handleImageError } from '../utils/image';
 
 interface Promotion {
@@ -280,13 +281,10 @@ function PromotionModal({ promotion, products, onClose, onSaved }: {
             <label className="block text-xs font-medium text-stone-600 dark:text-charcoal-400 mb-1 uppercase tracking-wide">
               Produto *
             </label>
-            <select required value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })}
-              className="input-field">
-              <option value="">Selecione um produto...</option>
-              {products.map((p) => (
-                <option key={p.id} value={p.id}>{p.sku} — {p.name} ({BRL.format(p.salePrice)})</option>
-              ))}
-            </select>
+            <ProductPicker required products={products} value={form.productId}
+              onChange={(id) => setForm({ ...form, productId: id })}
+              placeholder="Buscar produto por nome ou SKU..."
+              meta={(p) => (p.salePrice != null ? BRL.format(p.salePrice) : null)} />
           </div>
 
           {/* Title */}

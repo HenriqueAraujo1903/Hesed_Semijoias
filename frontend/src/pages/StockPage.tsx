@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import api from '../services/api';
 import { BRL } from '../utils/format';
 import { ProductsManager } from './AdminProductsPage';
+import ProductPicker from '../components/ProductPicker';
 
 type StockTab = 'produtos' | 'compras' | 'reposicao' | 'garantia';
 
@@ -342,10 +343,10 @@ function PurchaseModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
 
                 {it.mode === 'existente' ? (
                   <>
-                    <select value={it.productId} onChange={(e) => updateItem(idx, { productId: e.target.value })} className={input}>
-                      <option value="">— Selecionar produto —</option>
-                      {products.map((p) => <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>)}
-                    </select>
+                    <ProductPicker products={products} value={it.productId}
+                      onChange={(id) => updateItem(idx, { productId: id })}
+                      placeholder="Buscar produto por nome ou SKU..."
+                      inputClassName={input} />
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <span className="block text-[10px] text-stone-400 dark:text-charcoal-300 uppercase mb-0.5">Custo unitário (R$)</span>
