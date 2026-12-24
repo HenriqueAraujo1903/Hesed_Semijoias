@@ -290,15 +290,15 @@ export default function OrdersPage() {
                       {editable ? (
                         <>
                           <button onClick={() => setEditTarget(order)}
-                            className="rounded-lg border border-charcoal-200 dark:border-charcoal-600 px-4 py-1.5 text-xs font-medium text-charcoal-600 dark:text-charcoal-300 hover:border-gold hover:text-gold transition-all">
+                            className="[@media(pointer:coarse)]:min-h-10 rounded-lg border border-charcoal-200 dark:border-charcoal-600 px-4 py-1.5 text-xs font-medium text-charcoal-600 dark:text-charcoal-300 hover:border-gold hover:text-gold transition-all">
                             ✎ Editar pedido
                           </button>
                           <button disabled={actioningId === order.id} onClick={() => changeStatus(order, 'CONFIRMADO')}
-                            className="rounded-lg bg-emerald-500 hover:bg-emerald-600 px-4 py-1.5 text-xs font-medium text-white transition-colors disabled:opacity-50">
+                            className="[@media(pointer:coarse)]:min-h-10 rounded-lg bg-emerald-500 hover:bg-emerald-600 px-4 py-1.5 text-xs font-medium text-white transition-colors disabled:opacity-50">
                             ✓ Confirmar venda
                           </button>
                           <button disabled={actioningId === order.id} onClick={() => changeStatus(order, 'CANCELADO')}
-                            className="rounded-lg border border-charcoal-200 dark:border-charcoal-600 px-4 py-1.5 text-xs font-medium text-charcoal-500 dark:text-charcoal-400 hover:border-red-400 hover:text-red-500 transition-all disabled:opacity-50">
+                            className="[@media(pointer:coarse)]:min-h-10 rounded-lg border border-charcoal-200 dark:border-charcoal-600 px-4 py-1.5 text-xs font-medium text-charcoal-500 dark:text-charcoal-400 hover:border-red-400 hover:text-red-500 transition-all disabled:opacity-50">
                             ✕ Cancelar
                           </button>
                         </>
@@ -308,11 +308,11 @@ export default function OrdersPage() {
                             Venda confirmada{order.resolvedAt ? ` em ${formatDateTime(order.resolvedAt)}` : ''}
                           </span>
                           <button onClick={() => setPayingOrder(order)}
-                            className="rounded-lg border border-charcoal-200 dark:border-charcoal-600 px-3 py-1.5 text-xs font-medium text-charcoal-600 dark:text-charcoal-300 hover:border-gold hover:text-gold transition-all">
+                            className="[@media(pointer:coarse)]:min-h-10 rounded-lg border border-charcoal-200 dark:border-charcoal-600 px-3 py-1.5 text-xs font-medium text-charcoal-600 dark:text-charcoal-300 hover:border-gold hover:text-gold transition-all">
                             💳 Pagamento
                           </button>
                           <button disabled={actioningId === order.id} onClick={() => changeStatus(order, 'PENDENTE')}
-                            className="ml-auto text-xs text-charcoal-400 hover:text-gold transition-colors disabled:opacity-50">
+                            className="[@media(pointer:coarse)]:min-h-10 ml-auto px-2 text-xs text-charcoal-400 hover:text-gold transition-colors disabled:opacity-50">
                             Reabrir
                           </button>
                         </>
@@ -322,7 +322,7 @@ export default function OrdersPage() {
                             Cancelado{order.resolvedAt ? ` em ${formatDateTime(order.resolvedAt)}` : ''}
                           </span>
                           <button disabled={actioningId === order.id} onClick={() => changeStatus(order, 'PENDENTE')}
-                            className="ml-auto text-xs text-charcoal-400 hover:text-gold transition-colors disabled:opacity-50">
+                            className="[@media(pointer:coarse)]:min-h-10 ml-auto px-2 text-xs text-charcoal-400 hover:text-gold transition-colors disabled:opacity-50">
                             Reabrir
                           </button>
                         </>
@@ -494,7 +494,7 @@ function PaymentModal({ order, onClose }: { order: Order; onClose: () => void })
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-charcoal-800 shadow-xl">
+      <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl bg-white dark:bg-charcoal-800 shadow-xl">
         <div className="flex items-center justify-between border-b border-charcoal-100 dark:border-charcoal-700 px-6 py-4">
           <div>
             <h2 className="text-base font-semibold text-charcoal-800 dark:text-cream-200">Pagamento do pedido</h2>
@@ -982,7 +982,7 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-charcoal-800 shadow-xl">
+      <div className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl bg-white dark:bg-charcoal-800 shadow-xl">
         <div className="flex items-center justify-between border-b border-charcoal-100 dark:border-charcoal-700 px-6 py-4">
           <div>
             <h2 className="text-base font-semibold text-charcoal-800 dark:text-cream-200">

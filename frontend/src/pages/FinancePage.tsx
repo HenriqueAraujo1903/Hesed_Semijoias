@@ -733,7 +733,7 @@ function Spinner() {
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-charcoal-800 shadow-xl">
+      <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl bg-white dark:bg-charcoal-800 shadow-xl">
         <div className="flex items-center justify-between border-b border-charcoal-100 dark:border-charcoal-700 px-6 py-4">
           <h2 className="text-base font-semibold text-charcoal-800 dark:text-cream-200">{title}</h2>
           <button onClick={onClose} className="text-charcoal-400 hover:text-charcoal-600 dark:hover:text-charcoal-200">✕</button>

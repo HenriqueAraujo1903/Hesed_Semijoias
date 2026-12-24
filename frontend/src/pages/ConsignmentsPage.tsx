@@ -307,7 +307,7 @@ function OpenConsignmentModal({ onClose, onSaved }: { onClose: () => void; onSav
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-2xl rounded-2xl bg-white dark:bg-charcoal-800 shadow-xl max-h-[90vh] flex flex-col">
+      <div className="w-full max-w-2xl rounded-2xl bg-white dark:bg-charcoal-800 shadow-xl max-h-[90dvh] flex flex-col">
         <div className="flex items-center justify-between border-b border-stone-100 dark:border-charcoal-700 px-6 py-4">
           <h2 className="text-base font-semibold text-stone-800 dark:text-cream-200">Novo Lote de Consignação</h2>
           <button onClick={onClose} className="text-stone-400 dark:text-charcoal-300 hover:text-stone-600 dark:hover:text-charcoal-100">✕</button>
@@ -514,7 +514,7 @@ function ConsignmentDetailModal({ consignmentId, onClose, onChanged }: {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-2xl rounded-2xl bg-white dark:bg-charcoal-800 shadow-xl max-h-[90vh] flex flex-col">
+      <div className="w-full max-w-2xl rounded-2xl bg-white dark:bg-charcoal-800 shadow-xl max-h-[90dvh] flex flex-col">
         <div className="flex items-center justify-between border-b border-stone-100 dark:border-charcoal-700 px-6 py-4">
           <div>
             <h2 className="text-base font-semibold text-stone-800 dark:text-cream-200">

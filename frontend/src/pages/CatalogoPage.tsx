@@ -602,7 +602,9 @@ export default function CatalogoPage() {
                     )}
                     {!isOnDemand && <div className="mb-3" />}
 
-                    <div className="flex items-center justify-between">
+                    {/* Em telas estreitas (≈360–400px) preço + botão não cabem lado a lado:
+                        a linha quebra e o botão desce, em vez de ser cortado pela borda do card. */}
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
                       <span className="flex flex-col leading-tight">
                         {p.onSale && (
                           <span className="flex items-center gap-1.5 text-[11px] text-[#A8A5A0] dark:text-[#5C584F]">
@@ -619,7 +621,7 @@ export default function CatalogoPage() {
                       {!isEsgotado && (
                         <button
                           onClick={(e) => { e.stopPropagation(); toggle(p); }}
-                          className={`text-xs px-3 py-1.5 rounded-full font-medium transition-all duration-300 ${
+                          className={`text-xs px-3 py-1.5 rounded-full font-medium transition-all duration-300 [@media(pointer:coarse)]:min-h-10 ${
                             isSelected
                               ? 'bg-[#C8A96E] text-white shadow-sm'
                               : 'bg-[#F9F3E8] dark:bg-[#292620] text-[#96784A] dark:text-[#D4B87A] hover:bg-[#C8A96E] hover:text-white'
@@ -1120,7 +1122,7 @@ function ProductDetailModal({ product, isSelected, onClose, onToggle }: {
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-3xl bg-white dark:bg-[#1C1A16] shadow-2xl"
+        className="relative w-full max-w-3xl max-h-[90dvh] overflow-y-auto rounded-3xl bg-white dark:bg-[#1C1A16] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Fechar */}

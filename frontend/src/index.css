@@ -167,3 +167,25 @@
 .dark ::-webkit-scrollbar-thumb:hover {
   background: #5C584F;
 }
+
+/* ───────────────────────── Mobile / telas de toque ─────────────────────────
+   1) Alturas em dvh: o 90vh do celular ignora a barra do navegador e corta o
+      rodapé dos modais. Navegadores sem suporte a dvh caem no 90vh.
+   2) iOS dá zoom na página ao focar um campo com fonte < 16px; em telas de toque
+      os campos usam 16px.
+   3) Áreas de toque mínimas de 40px nos controles dos modais (✕, +/-, links). */
+@supports not (height: 100dvh) {
+  .max-h-\[90dvh\] { max-height: 90vh; }
+}
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='hidden']),
+  :is(select, textarea):not([data-keep-font]) {
+    font-size: 16px;
+  }
+  .fixed.inset-0 :is(button, select, input:not([type='checkbox']):not([type='radio']):not([type='file']):not([aria-hidden='true'])) {
+    min-height: 40px;
+  }
+  .fixed.inset-0 button {
+    min-width: 40px;
+  }
+}
