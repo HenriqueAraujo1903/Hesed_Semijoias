@@ -2,6 +2,8 @@
 """
 QA do desconto por peça no pedido e do Pix parcelado.
 
+  OD — Desconto no TOTAL do pedido: total final, rateio entre os itens (soma exata),
+       limites, edição, receita dos dashboards/DRE líquida, pagamento e cancelamento.
   DC — Desconto por peça: preço final (effectivePrice) = preço - desconto, total
        do pedido, recusas (negativo / maior que o preço), edição de pedido
        pendente, DRE (receita líquida + descontos + receita bruta) e pagamento
@@ -207,6 +209,214 @@ def suite_dc():
 
 
 # ===========================================================================
+# SUÍTE OD — Desconto no total do pedido
+# ===========================================================================
+def sales_now():
+    t = today()
+    st, b = request("GET", f"/api/admin/analytics/sales?status=CONFIRMADO&from={dstr(t)}&to={dstr(t)}", token=TOKEN)
+    return b if isinstance(b, dict) else {}
+
+
+def shares(o):
+    return [fnum(i.get("orderDiscountShare")) for i in o.get("items", [])]
+
+
+def suite_od():
+    print("== SUÍTE OD: Desconto no total do pedido ==")
+    pa = new_product(100.00, cost=20.00)
+    pb = new_product(50.00, cost=10.00)
+    R.check("OD.setup.produtos", bool(pa and pb), "ids", (pa, pb))
+    if not (pa and pb):
+        return
+
+    def mk(items, disc=None, confirm=False):
+        body = {"items": items, "customerName": "Cliente OD QA", "customerPhone": "51999990000", "confirm": confirm}
+        if disc is not None:
+            body["discountAmount"] = disc
+        st, o = request("POST", "/api/admin/orders", token=TOKEN, body=body)
+        if isinstance(o, dict) and o.get("id"):
+            F.CREATED_ORDERS.add(o["id"])
+        return st, o
+
+    # OD1. Um item, desconto de R$ 30 no pedido
+    st, o = mk([{"productId": pa, "quantity": 1}], 30.00)
+    R.check("OD.um_item.201", st == 201, 201, st)
+    R.check("OD.um_item.total70", fnum(o.get("totalAmount")) == 70.00, 70.00, o.get("totalAmount"))
+    R.check("OD.um_item.desconto_no_pedido", fnum(o.get("discountAmount")) == 30.00, 30.00, o.get("discountAmount"))
+    R.check("OD.um_item.preco_da_peca_intacto", fnum(o["items"][0]["effectivePrice"]) == 100.00
+            and fnum(o["items"][0]["discountAmount"]) == 0.0, 100.00, o["items"][0]["effectivePrice"])
+    R.check("OD.um_item.rateio_30", shares(o) == [30.00], [30.00], shares(o))
+
+    # OD2. Dois itens: rateio proporcional (100 e 50, desconto 30 -> 20 e 10)
+    st, o = mk([{"productId": pa, "quantity": 1}, {"productId": pb, "quantity": 1}], 30.00)
+    R.check("OD.dois_itens.total120", fnum(o.get("totalAmount")) == 120.00, 120.00, o.get("totalAmount"))
+    R.check("OD.dois_itens.rateio_20_10", shares(o) == [20.00, 10.00], [20.00, 10.00], shares(o))
+    R.check("OD.dois_itens.soma_rateio_igual_desconto", round(sum(shares(o)), 2) == 30.00, 30.00, round(sum(shares(o)), 2))
+
+    # OD3. Arredondamento: 3 linhas de 33,33 com desconto de 10,00 -> soma exata
+    p33 = [new_product(33.33) for _ in range(3)]
+    st, o = mk([{"productId": p, "quantity": 1} for p in p33], 10.00)
+    R.check("OD.centavos.soma_exata", round(sum(shares(o)), 2) == 10.00, 10.00, round(sum(shares(o)), 2))
+    R.check("OD.centavos.total_89_99", fnum(o.get("totalAmount")) == 89.99, 89.99, o.get("totalAmount"))
+    R.check("OD.centavos.nenhuma_parte_maior_que_a_linha",
+            all(0 <= x <= 33.33 for x in shares(o)), "0..33.33", shares(o))
+    # desconto de 1 centavo: vai para uma linha só
+    st, o = mk([{"productId": p, "quantity": 1} for p in p33], 0.01)
+    R.check("OD.centavos.1_centavo", round(sum(shares(o)), 2) == 0.01 and fnum(o["totalAmount"]) == 99.98, 0.01, shares(o))
+    # desconto = total - 1 centavo (rateio quase total): nenhuma linha fica negativa
+    st, o = mk([{"productId": p, "quantity": 1} for p in p33], 99.98)
+    R.check("OD.centavos.quase_total", round(sum(shares(o)), 2) == 99.98 and all(0 <= x <= 33.33 for x in shares(o)),
+            99.98, shares(o))
+    R.check("OD.centavos.quase_total.total_0_01", fnum(o.get("totalAmount")) == 0.01, 0.01, o.get("totalAmount"))
+
+    # OD4. Combina com desconto por peça e quantidade: 2 x (100-10) = 180 - 20 = 160
+    st, o = mk([{"productId": pa, "quantity": 2, "discountAmount": 10.00}], 20.00)
+    R.check("OD.combinado.total160", fnum(o.get("totalAmount")) == 160.00, 160.00, o.get("totalAmount"))
+    R.check("OD.combinado.preco_final_peca_90", fnum(o["items"][0]["effectivePrice"]) == 90.00, 90.00,
+            o["items"][0]["effectivePrice"])
+    R.check("OD.combinado.rateio_20_na_linha", shares(o) == [20.00], [20.00], shares(o))
+
+    # OD5. Limites
+    st, o = mk([{"productId": pa, "quantity": 1}, {"productId": pb, "quantity": 1}], 150.00)
+    R.check("OD.limite.igual_ao_total_201", st == 201 and fnum(o.get("totalAmount")) == 0.0, 0.0,
+            o.get("totalAmount") if isinstance(o, dict) else st)
+    R.check("OD.limite.igual_ao_total.rateio_100_50", shares(o) == [100.00, 50.00], [100.00, 50.00], shares(o))
+    st, _ = mk([{"productId": pa, "quantity": 1}, {"productId": pb, "quantity": 1}], 150.01)
+    R.check("OD.limite.maior_que_itens.400", st == 400, 400, st)
+    st, _ = mk([{"productId": pa, "quantity": 1}], -1.00)
+    R.check("OD.limite.negativo.400", st == 400, 400, st)
+    # desconto por peça já reduz a base: 100 - 40 = 60 -> desconto de pedido 61 não cabe
+    st, _ = mk([{"productId": pa, "quantity": 1, "discountAmount": 40.00}], 61.00)
+    R.check("OD.limite.base_ja_com_desconto_de_peca.400", st == 400, 400, st)
+    st, o = mk([{"productId": pa, "quantity": 1, "discountAmount": 40.00}], 60.00)
+    R.check("OD.limite.base_ja_com_desconto_de_peca_60_ok", st == 201 and fnum(o["totalAmount"]) == 0.0, 0.0,
+            o.get("totalAmount") if isinstance(o, dict) else st)
+    st, o = mk([{"productId": pa, "quantity": 1}])
+    R.check("OD.sem_desconto.zero", fnum(o.get("discountAmount")) == 0.0 and shares(o) == [0.0], 0.0, shares(o))
+
+    # OD6. Editar pedido PENDENTE: trocar itens refaz o rateio; remover zera; recusa não altera
+    st, op = mk([{"productId": pa, "quantity": 1}], None)
+    oid = op["id"]
+    body = lambda items, d=None: {"items": items, "customerName": "Cliente OD QA", "customerPhone": "51999990000",
+                                  **({"discountAmount": d} if d is not None else {})}
+    st, u = request("PUT", f"/api/admin/orders/{oid}", token=TOKEN,
+                    body=body([{"productId": pa, "quantity": 1}, {"productId": pb, "quantity": 1}], 45.00))
+    R.check("OD.editar.200", st == 200, 200, st)
+    R.check("OD.editar.total105", fnum(u.get("totalAmount")) == 105.00, 105.00, u.get("totalAmount"))
+    R.check("OD.editar.rateio_30_15", shares(u) == [30.00, 15.00], [30.00, 15.00], shares(u))
+    st, u = request("PUT", f"/api/admin/orders/{oid}", token=TOKEN, body=body([{"productId": pb, "quantity": 1}], 45.00))
+    R.check("OD.editar.tirar_item.rateio_so_no_restante", shares(u) == [45.00] and fnum(u["totalAmount"]) == 5.00,
+            [45.00], shares(u))
+    st, u = request("PUT", f"/api/admin/orders/{oid}", token=TOKEN, body=body([{"productId": pa, "quantity": 1}]))
+    R.check("OD.editar.remover_desconto", fnum(u.get("totalAmount")) == 100.00 and fnum(u.get("discountAmount")) == 0.0
+            and shares(u) == [0.0], 100.00, u.get("totalAmount"))
+    st, _ = request("PUT", f"/api/admin/orders/{oid}", token=TOKEN, body=body([{"productId": pa, "quantity": 1}], 100.01))
+    R.check("OD.editar.recusa_maior.400", st == 400, 400, st)
+    st, lst = request("GET", "/api/admin/orders?status=PENDENTE", token=TOKEN)
+    cur = next((x for x in lst if x["id"] == oid), None) if isinstance(lst, list) else None
+    R.check("OD.editar.recusa_nao_altera", cur is not None and fnum(cur["totalAmount"]) == 100.00, 100.00,
+            cur.get("totalAmount") if cur else None)
+    # ida e volta como o frontend: reenviar o desconto do pedido sem mudar nada mantém o total
+    st, u = request("PUT", f"/api/admin/orders/{oid}", token=TOKEN, body=body([{"productId": pa, "quantity": 1}], 25.00))
+    st, u2 = request("PUT", f"/api/admin/orders/{oid}", token=TOKEN, body=body(
+        [{"productId": pa, "quantity": 1, "effectivePrice": fnum(u["items"][0]["effectivePrice"]) + fnum(u["items"][0]["discountAmount"]),
+          "discountAmount": fnum(u["items"][0]["discountAmount"])}], fnum(u["discountAmount"])))
+    R.check("OD.editar.ida_e_volta_estavel", fnum(u2.get("totalAmount")) == 75.00 and shares(u2) == [25.00], 75.00,
+            u2.get("totalAmount"))
+
+    # OD7. Listagem devolve o desconto do pedido
+    st, o7 = mk([{"productId": pa, "quantity": 1}], 12.00)
+    st, lst = request("GET", "/api/admin/orders?status=PENDENTE", token=TOKEN)
+    cur = next((x for x in lst if x["id"] == o7["id"]), None) if isinstance(lst, list) else None
+    R.check("OD.lista.traz_desconto_do_pedido", cur is not None and fnum(cur.get("discountAmount")) == 12.00, 12.00,
+            cur.get("discountAmount") if cur else None)
+
+    # OD8. Receita líquida nos dashboards e no DRE (itens 100 + 50, desconto 30 -> receita 120)
+    s0, d0 = sales_now(), dre_now()
+    st, oc = mk([{"productId": pa, "quantity": 1}, {"productId": pb, "quantity": 1}], 30.00, confirm=True)
+    s1, d1 = sales_now(), dre_now()
+    k0, k1 = s0["kpis"], s1["kpis"]
+    R.check("OD.dash.receita_120", round(fnum(k1["revenue"]) - fnum(k0["revenue"]), 2) == 120.00, 120.00,
+            round(fnum(k1["revenue"]) - fnum(k0["revenue"]), 2))
+    R.check("OD.dash.1_pedido", k1["orders"] - k0["orders"] == 1, 1, k1["orders"] - k0["orders"])
+    R.check("OD.dash.itens_2", k1["items"] - k0["items"] == 2, 2, k1["items"] - k0["items"])
+    top = {r["sku"]: r for r in s1.get("topProducts", [])}
+    sku_a = oc["items"][0]["productSku"]; sku_b = oc["items"][1]["productSku"]
+    R.check("OD.dash.top_produto_a_80", sku_a in top and fnum(top[sku_a]["revenue"]) == 80.00, 80.00,
+            top.get(sku_a, {}).get("revenue"))
+    R.check("OD.dash.top_produto_b_40", sku_b in top and fnum(top[sku_b]["revenue"]) == 40.00, 40.00,
+            top.get(sku_b, {}).get("revenue"))
+    R.check("OD.dash.categoria_soma_receita",
+            round(sum(fnum(c["revenue"]) for c in s1.get("byCategory", [])), 2) == round(fnum(k1["revenue"]), 2),
+            "soma categorias = receita", round(sum(fnum(c["revenue"]) for c in s1.get("byCategory", [])), 2))
+    R.check("OD.dre.receita_liquida_120", round(fnum(d1["revenue"]) - fnum(d0["revenue"]), 2) == 120.00, 120.00,
+            round(fnum(d1["revenue"]) - fnum(d0["revenue"]), 2))
+    R.check("OD.dre.descontos_30", round(fnum(d1["discounts"]) - fnum(d0["discounts"]), 2) == 30.00, 30.00,
+            round(fnum(d1["discounts"]) - fnum(d0["discounts"]), 2))
+    R.check("OD.dre.receita_bruta_150", round(fnum(d1["grossRevenue"]) - fnum(d0["grossRevenue"]), 2) == 150.00, 150.00,
+            round(fnum(d1["grossRevenue"]) - fnum(d0["grossRevenue"]), 2))
+    R.check("OD.dre.cmv_30", round(fnum(d1["cogs"]) - fnum(d0["cogs"]), 2) == 30.00, 30.00,
+            round(fnum(d1["cogs"]) - fnum(d0["cogs"]), 2))
+    R.check("OD.dre.resultado_90", round(fnum(d1["netResult"]) - fnum(d0["netResult"]), 2) == 90.00, 90.00,
+            round(fnum(d1["netResult"]) - fnum(d0["netResult"]), 2))
+
+    # OD9. Pedido pendente com desconto não entra
+    s2 = sales_now(); d2 = dre_now()
+    mk([{"productId": pa, "quantity": 1}], 10.00)
+    s3 = sales_now(); d3 = dre_now()
+    R.check("OD.pendente_nao_entra_na_receita", fnum(s3["kpis"]["revenue"]) == fnum(s2["kpis"]["revenue"])
+            and fnum(d3["discounts"]) == fnum(d2["discounts"]), "sem variação", fnum(d3["discounts"]) - fnum(d2["discounts"]))
+
+    # OD10. Combinação com desconto por peça no DRE: 2 x (100-10) - 20 = 160; descontos 20 + 20 = 40; bruta 200
+    d4 = dre_now()
+    mk([{"productId": pa, "quantity": 2, "discountAmount": 10.00}], 20.00, confirm=True)
+    d5 = dre_now()
+    R.check("OD.dre.combinado.receita_160", round(fnum(d5["revenue"]) - fnum(d4["revenue"]), 2) == 160.00, 160.00,
+            round(fnum(d5["revenue"]) - fnum(d4["revenue"]), 2))
+    R.check("OD.dre.combinado.descontos_40", round(fnum(d5["discounts"]) - fnum(d4["discounts"]), 2) == 40.00, 40.00,
+            round(fnum(d5["discounts"]) - fnum(d4["discounts"]), 2))
+    R.check("OD.dre.combinado.bruta_200", round(fnum(d5["grossRevenue"]) - fnum(d4["grossRevenue"]), 2) == 200.00, 200.00,
+            round(fnum(d5["grossRevenue"]) - fnum(d4["grossRevenue"]), 2))
+
+    # OD11. Cancelar o pedido confirmado desfaz a receita e o desconto
+    d6 = dre_now()
+    st, _ = request("PATCH", f"/api/admin/orders/{oc['id']}/status", token=TOKEN, body={"status": "CANCELADO"})
+    d7 = dre_now()
+    R.check("OD.cancelar.200", st == 200, 200, st)
+    R.check("OD.cancelar.desfaz_receita", round(fnum(d6["revenue"]) - fnum(d7["revenue"]), 2) == 120.00, 120.00,
+            round(fnum(d6["revenue"]) - fnum(d7["revenue"]), 2))
+    R.check("OD.cancelar.desfaz_desconto", round(fnum(d6["discounts"]) - fnum(d7["discounts"]), 2) == 30.00, 30.00,
+            round(fnum(d6["discounts"]) - fnum(d7["discounts"]), 2))
+
+    # OD12. Pagamento: o valor a receber é o total COM o desconto do pedido
+    st, op2 = mk([{"productId": pa, "quantity": 1}, {"productId": pb, "quantity": 1}], 30.00, confirm=True)
+    st, sm = request("GET", f"/api/admin/finance/orders/{op2['id']}/payments", token=TOKEN)
+    R.check("OD.pagto.total_com_desconto", fnum(sm.get("orderTotal")) == 120.00, 120.00, sm.get("orderTotal"))
+    st, sm = request("POST", f"/api/admin/finance/orders/{op2['id']}/payments", token=TOKEN,
+                     body={"method": "PIX", "grossAmount": 70.00})
+    R.check("OD.pagto.parcial_falta_50", sm.get("paymentStatus") == "PARCIAL" and fnum(sm.get("remaining")) == 50.00,
+            50.00, sm.get("remaining"))
+    st, sm = request("POST", f"/api/admin/finance/orders/{op2['id']}/payments", token=TOKEN,
+                     body={"method": "PIX_PARCELADO", "grossAmount": 50.00, "schedule": [
+                         {"date": dstr(today() + timedelta(days=15)), "amount": 25.00},
+                         {"date": dstr(today() + timedelta(days=45)), "amount": 25.00}]})
+    R.check("OD.pagto.quita_com_pix_parcelado", st == 201 and sm.get("paymentStatus") == "PAGO", "PAGO",
+            sm.get("paymentStatus") if isinstance(sm, dict) else st)
+
+    # OD13. RBAC
+    st, _ = request("POST", "/api/admin/orders", no_cookie=True,
+                    body={"items": [{"productId": pa, "quantity": 1}], "discountAmount": 5})
+    R.check("OD.rbac.sem_login_nega", st in (401, 403), "401/403", st)
+    # o pedido do catálogo público não aceita desconto no pedido
+    st, pub = request("POST", "/api/orders", no_cookie=True, body={"productIds": [pa], "discountAmount": 50})
+    if isinstance(pub, dict) and pub.get("id"):
+        F.CREATED_ORDERS.add(pub["id"])
+    R.check("OD.publico.ignora_desconto", st in (200, 201) and fnum(pub.get("totalAmount")) == 100.00
+            and fnum(pub.get("discountAmount")) == 0.0, 100.00,
+            pub.get("totalAmount") if isinstance(pub, dict) else st)
+
+
+# ===========================================================================
 # SUÍTE PP — Pix parcelado
 # ===========================================================================
 def pix_payload(gross, rows, **extra):
@@ -394,6 +604,7 @@ def main():
     t0 = time.time()
     try:
         suite_dc()
+        suite_od()
         suite_pp()
     finally:
         F.cleanup_fin()

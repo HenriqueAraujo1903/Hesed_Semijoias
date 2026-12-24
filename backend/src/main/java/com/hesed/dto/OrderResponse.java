@@ -15,7 +15,8 @@ public class OrderResponse {
     private String orderNumber;
     private String status;
     private String channel;
-    private BigDecimal totalAmount;
+    private BigDecimal totalAmount;      // valor final (itens - desconto do pedido)
+    private BigDecimal discountAmount;   // desconto no total do pedido (R$)
     private LocalDateTime orderedAt;
     private LocalDateTime resolvedAt;
     private UUID customerId;
@@ -34,7 +35,8 @@ public class OrderResponse {
         private BigDecimal unitPrice;
         private BigDecimal effectivePrice;   // preço FINAL cobrado (já com o desconto)
         private BigDecimal discountAmount;   // desconto manual por unidade (R$)
-        private BigDecimal subtotal;   // effectivePrice * quantity
+        private BigDecimal subtotal;   // effectivePrice * quantity (antes do desconto do pedido)
+        private BigDecimal orderDiscountShare; // parte do desconto do pedido rateada neste item (linha inteira)
         private BigDecimal costPrice;
         private Integer quantity;
         private Boolean wasPromotion;
@@ -53,6 +55,7 @@ public class OrderResponse {
             int qty = oi.getQuantity() != null ? oi.getQuantity() : 1;
             i.setSubtotal(oi.getEffectivePrice() != null
                     ? oi.getEffectivePrice().multiply(java.math.BigDecimal.valueOf(qty)) : null);
+            i.setOrderDiscountShare(oi.getOrderDiscountShare() != null ? oi.getOrderDiscountShare() : BigDecimal.ZERO);
             i.setCostPrice(oi.getCostPrice());
             i.setQuantity(oi.getQuantity());
             i.setWasPromotion(oi.getWasPromotion());
@@ -68,6 +71,7 @@ public class OrderResponse {
         r.setStatus(o.getStatus());
         r.setChannel(o.getChannel());
         r.setTotalAmount(o.getTotalAmount());
+        r.setDiscountAmount(o.getDiscountAmount() != null ? o.getDiscountAmount() : BigDecimal.ZERO);
         r.setOrderedAt(o.getOrderedAt());
         r.setResolvedAt(o.getResolvedAt());
         r.setCustomerId(o.getCustomer() != null ? o.getCustomer().getId() : null);

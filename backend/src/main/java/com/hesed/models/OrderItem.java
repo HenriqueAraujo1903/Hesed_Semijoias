@@ -68,6 +68,17 @@ public class OrderItem {
     @Builder.Default
     private BigDecimal discountAmount = BigDecimal.ZERO;
 
+    /**
+     * Parte do desconto do PEDIDO que coube a este item (R$, valor da linha inteira,
+     * não por unidade). Rateio proporcional ao valor da linha; a soma dos itens é
+     * igual ao desconto do pedido. A receita do item é
+     * {@code effectivePrice * quantity - orderDiscountShare}.
+     */
+    @Column(name = "order_discount_share", nullable = false, precision = 10, scale = 2,
+            columnDefinition = "numeric(10,2) default 0")
+    @Builder.Default
+    private BigDecimal orderDiscountShare = BigDecimal.ZERO;
+
     /** Custo do produto no momento do pedido (para margem no dashboard). */
     @Column(name = "cost_price", precision = 10, scale = 2)
     private BigDecimal costPrice;

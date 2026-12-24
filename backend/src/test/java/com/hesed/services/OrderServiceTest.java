@@ -375,4 +375,151 @@ class OrderServiceTest {
                 .isInstanceOf(RuntimeException.class)
                 .hasMessageContaining("negativo");
     }
+
+    // ---- Desconto no total do pedido (rateado entre os itens) ----
+
+    private UUID lenientProduct(String sku, String sale) {
+        UUID pid = UUID.randomUUID();
+        lenient().when(productRepository.findById(pid)).thenReturn(Optional.of(com.hesed.models.Product.builder()
+                .id(pid).sku(sku).name("Prod " + sku).category("Anel")
+                .salePrice(new java.math.BigDecimal(sale)).costPrice(new java.math.BigDecimal("10.00")).build()));
+        return pid;
+    }
+
+    private com.hesed.dto.AdminOrderCreateRequest orderDiscountReq(String orderDiscount, Object[]... lines) {
+        var req = new com.hesed.dto.AdminOrderCreateRequest();
+        var items = new java.util.ArrayList<com.hesed.dto.AdminOrderCreateRequest.Item>();
+        for (Object[] l : lines) {
+            var it = new com.hesed.dto.AdminOrderCreateRequest.Item();
+            it.setProductId((UUID) l[0]);
+            it.setQuantity((Integer) l[1]);
+            if (l.length > 2 && l[2] != null) it.setDiscountAmount(new java.math.BigDecimal((String) l[2]));
+            items.add(it);
+        }
+        req.setItems(items);
+        if (orderDiscount != null) req.setDiscountAmount(new java.math.BigDecimal(orderDiscount));
+        req.setConfirm(false);
+        lenient().when(orderRepository.existsByOrderNumber(any())).thenReturn(false);
+        lenient().when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(promotionRepository.findActiveByProduct(any(), any())).thenReturn(java.util.List.of());
+        return req;
+    }
+
+    private java.math.BigDecimal sumShares(com.hesed.dto.OrderResponse r) {
+        return r.getItems().stream().map(com.hesed.dto.OrderResponse.Item::getOrderDiscountShare)
+                .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+    }
+
+    @Test
+    @DisplayName("desconto no pedido: total = itens - desconto; rateio proporcional à linha e soma igual ao desconto")
+    void orderDiscount_reducesTotalAndAllocatesProportionally() {
+        UUID a = lenientProduct("A", "100.00");
+        UUID b = lenientProduct("B", "50.00");
+        var resp = orderService.createDirect(orderDiscountReq("30.00", new Object[]{a, 1}, new Object[]{b, 1}));
+        assertThat(resp.getDiscountAmount()).isEqualByComparingTo("30.00");
+        assertThat(resp.getTotalAmount()).isEqualByComparingTo("120.00");
+        assertThat(resp.getItems().get(0).getOrderDiscountShare()).isEqualByComparingTo("20.00");
+        assertThat(resp.getItems().get(1).getOrderDiscountShare()).isEqualByComparingTo("10.00");
+        assertThat(sumShares(resp)).isEqualByComparingTo("30.00");
+        // o preço final por peça NÃO muda: o desconto do pedido não vira desconto por peça
+        assertThat(resp.getItems().get(0).getEffectivePrice()).isEqualByComparingTo("100.00");
+        assertThat(resp.getItems().get(0).getDiscountAmount()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    @DisplayName("desconto no pedido: centavos de arredondamento são distribuídos e a soma fecha exatamente")
+    void orderDiscount_roundingSumsExactly() {
+        UUID a = lenientProduct("A", "33.33");
+        UUID b = lenientProduct("B", "33.33");
+        UUID c = lenientProduct("C", "33.33");
+        var resp = orderService.createDirect(orderDiscountReq("10.00",
+                new Object[]{a, 1}, new Object[]{b, 1}, new Object[]{c, 1}));
+        assertThat(sumShares(resp)).isEqualByComparingTo("10.00");
+        assertThat(resp.getTotalAmount()).isEqualByComparingTo("89.99");   // 99.99 - 10.00
+        resp.getItems().forEach(i -> assertThat(i.getOrderDiscountShare()).isBetween(
+                new java.math.BigDecimal("3.33"), new java.math.BigDecimal("3.34")));
+    }
+
+    @Test
+    @DisplayName("desconto no pedido combina com desconto por peça e quantidade > 1")
+    void orderDiscount_withPieceDiscountAndQuantity() {
+        UUID a = lenientProduct("A", "100.00");
+        // 2 x (100 - 10) = 180; desconto do pedido 20 -> total 160
+        var resp = orderService.createDirect(orderDiscountReq("20.00", new Object[]{a, 2, "10.00"}));
+        assertThat(resp.getItems().get(0).getEffectivePrice()).isEqualByComparingTo("90.00");
+        assertThat(resp.getItems().get(0).getOrderDiscountShare()).isEqualByComparingTo("20.00");
+        assertThat(resp.getTotalAmount()).isEqualByComparingTo("160.00");
+    }
+
+    @Test
+    @DisplayName("desconto igual ao total dos itens é permitido (total 0)")
+    void orderDiscount_equalToItemsTotalAllowed() {
+        UUID a = lenientProduct("A", "100.00");
+        UUID b = lenientProduct("B", "50.00");
+        var resp = orderService.createDirect(orderDiscountReq("150.00", new Object[]{a, 1}, new Object[]{b, 1}));
+        assertThat(resp.getTotalAmount()).isEqualByComparingTo("0");
+        assertThat(resp.getItems().get(0).getOrderDiscountShare()).isEqualByComparingTo("100.00");
+        assertThat(resp.getItems().get(1).getOrderDiscountShare()).isEqualByComparingTo("50.00");
+    }
+
+    @Test
+    @DisplayName("desconto maior que o total dos itens é recusado e nada é salvo")
+    void orderDiscount_greaterThanItemsRejected() {
+        UUID a = lenientProduct("A", "100.00");
+        assertThatThrownBy(() -> orderService.createDirect(orderDiscountReq("100.01", new Object[]{a, 1})))
+                .isInstanceOf(RuntimeException.class).hasMessageContaining("maior que o total dos itens");
+        verify(orderRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("desconto negativo no pedido é recusado")
+    void orderDiscount_negativeRejected() {
+        UUID a = lenientProduct("A", "100.00");
+        assertThatThrownBy(() -> orderService.createDirect(orderDiscountReq("-5.00", new Object[]{a, 1})))
+                .isInstanceOf(RuntimeException.class).hasMessageContaining("negativo");
+    }
+
+    @Test
+    @DisplayName("sem desconto no pedido: tudo como antes (desconto 0, rateio 0)")
+    void orderDiscount_absentMeansZero() {
+        UUID a = lenientProduct("A", "100.00");
+        var resp = orderService.createDirect(orderDiscountReq(null, new Object[]{a, 1}));
+        assertThat(resp.getDiscountAmount()).isEqualByComparingTo("0");
+        assertThat(resp.getItems().get(0).getOrderDiscountShare()).isEqualByComparingTo("0");
+        assertThat(resp.getTotalAmount()).isEqualByComparingTo("100.00");
+    }
+
+    @Test
+    @DisplayName("editar pedido pendente: rateio é refeito (trocar itens) e pode ser removido")
+    void orderDiscount_updateRecomputesAllocation() {
+        UUID a = lenientProduct("A", "100.00");
+        UUID b = lenientProduct("B", "100.00");
+        Order o = pendingOrder("Maria", "51999998888");
+        var req = new com.hesed.dto.OrderUpdateRequest();
+        var ia = new com.hesed.dto.OrderUpdateRequest.Item(); ia.setProductId(a); ia.setQuantity(1);
+        var ib = new com.hesed.dto.OrderUpdateRequest.Item(); ib.setProductId(b); ib.setQuantity(1);
+        req.setItems(java.util.List.of(ia, ib));
+        req.setDiscountAmount(new java.math.BigDecimal("40.00"));
+        lenient().when(promotionRepository.findActiveByProduct(any(), any())).thenReturn(java.util.List.of());
+        var resp = orderService.update(o.getId(), req);
+        assertThat(resp.getTotalAmount()).isEqualByComparingTo("160.00");
+        assertThat(sumShares(resp)).isEqualByComparingTo("40.00");
+
+        // remove um item: o desconto passa a ser rateado só no que restou
+        req.setItems(java.util.List.of(ia));
+        resp = orderService.update(o.getId(), req);
+        assertThat(resp.getTotalAmount()).isEqualByComparingTo("60.00");
+        assertThat(resp.getItems().get(0).getOrderDiscountShare()).isEqualByComparingTo("40.00");
+
+        // remove o desconto
+        req.setDiscountAmount(null);
+        resp = orderService.update(o.getId(), req);
+        assertThat(resp.getTotalAmount()).isEqualByComparingTo("100.00");
+        assertThat(resp.getItems().get(0).getOrderDiscountShare()).isEqualByComparingTo("0");
+
+        // itens passam a valer menos que o desconto -> recusa
+        req.setDiscountAmount(new java.math.BigDecimal("150.00"));
+        assertThatThrownBy(() -> orderService.update(o.getId(), req))
+                .isInstanceOf(RuntimeException.class).hasMessageContaining("maior que o total dos itens");
+    }
 }

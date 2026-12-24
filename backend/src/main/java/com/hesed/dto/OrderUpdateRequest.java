@@ -23,6 +23,8 @@ public class OrderUpdateRequest {
     private String customerName;
     private String customerPhone;
     private String notes;
+    /** Desconto no total do pedido (R$). Opcional (default 0); não pode passar do total dos itens. */
+    private BigDecimal discountAmount;
 
     @Data
     public static class Item {

@@ -23,6 +23,8 @@ public class AdminOrderCreateRequest {
     private String customerName;
     private String customerPhone;
     private String notes;
+    /** Desconto no total do pedido (R$). Opcional (default 0); não pode passar do total dos itens. */
+    private BigDecimal discountAmount;
 
     /** Se true, o pedido já é criado como CONFIRMADO (venda efetivada). */
     private Boolean confirm = false;

@@ -53,6 +53,17 @@ public class Order {
     @Builder.Default
     private BigDecimal totalAmount = BigDecimal.ZERO;
 
+    /**
+     * Desconto concedido no TOTAL do pedido (R$), além dos descontos por peça.
+     * O {@code totalAmount} já é o valor final (itens - este desconto). Para que a
+     * receita por categoria/produto e o DRE continuem batendo com o caixa, o valor
+     * é rateado entre os itens em {@link OrderItem#getOrderDiscountShare()}.
+     */
+    @Column(name = "discount_amount", nullable = false, precision = 10, scale = 2,
+            columnDefinition = "numeric(10,2) default 0")
+    @Builder.Default
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+
     /** Momento em que o pedido foi enviado pelo cliente (catálogo). */
     @Column(name = "ordered_at", nullable = false)
     @Builder.Default

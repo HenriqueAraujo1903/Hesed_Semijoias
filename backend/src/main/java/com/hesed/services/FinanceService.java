@@ -598,8 +598,9 @@ public class FinanceService {
         SalesAnalyticsResponse sales = analyticsService.sales(
                 "CONFIRMADO", "month", fromDt, toDt, null, false);
         BigDecimal revenue = nz(sales.getKpis().getRevenue());
-        // Descontos manuais por peça: a receita acima já vem LÍQUIDA (o effectivePrice
-        // do item é o preço pós-desconto). Mostramos o bruto e o desconto só para leitura.
+        // Descontos manuais (por peça + no total do pedido): a receita acima já vem LÍQUIDA
+        // (effectivePrice pós-desconto menos o rateio do desconto do pedido). Mostramos o
+        // bruto e o desconto só para leitura.
         BigDecimal discounts = nz(orderItemRepository.manualDiscounts("CONFIRMADO", fromDt, toDt));
         BigDecimal cogs = nz(sales.getKpis().getCost());
         BigDecimal grossMargin = revenue.subtract(cogs);

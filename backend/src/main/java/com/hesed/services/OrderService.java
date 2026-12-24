@@ -106,6 +106,7 @@ public class OrderService {
 
         // Vincula cliente cadastrado (se houver) e monta o snapshot de nome/telefone.
         applyCustomer(order, request.getCustomerId(), request.getCustomerName(), request.getCustomerPhone());
+        order.setDiscountAmount(orderDiscountOrZero(request.getDiscountAmount()));
 
         if (confirm && order.getCustomerName() == null) {
             throw new RuntimeException("Informe o nome do cliente para confirmar a venda.");
@@ -180,6 +181,7 @@ public class OrderService {
 
         applyCustomer(order, request.getCustomerId(), request.getCustomerName(), request.getCustomerPhone());
         order.setNotes(trimToNull(request.getNotes()));
+        order.setDiscountAmount(orderDiscountOrZero(request.getDiscountAmount()));
 
         recalcTotal(order);
         return OrderResponse.from(orderRepository.save(order));
@@ -340,15 +342,68 @@ public class OrderService {
     /** Item de uma venda consignada (produto + quantidade vendida + preço de venda). */
     public record ConsignmentSaleItem(UUID productId, int quantity, BigDecimal unitPrice) {}
 
-    /** Total = soma de (effectivePrice * quantity) de cada item. */
+    /** Desconto do pedido informado (null = 0), em 2 casas; recusa valor negativo. */
+    private BigDecimal orderDiscountOrZero(BigDecimal d) {
+        BigDecimal v = d != null ? d.setScale(2, java.math.RoundingMode.HALF_UP) : BigDecimal.ZERO;
+        if (v.signum() < 0) {
+            throw new RuntimeException("O desconto do pedido não pode ser negativo.");
+        }
+        return v;
+    }
+
+    /**
+     * Total = soma de (effectivePrice * quantity) dos itens - desconto do pedido.
+     * O desconto do pedido é rateado entre os itens (proporcional ao valor de cada
+     * linha, em centavos) para que a receita por item/categoria continue somando o
+     * total pago. A sobra de centavos do arredondamento é distribuída de 1 em 1
+     * centavo, sem nunca passar do valor da própria linha.
+     */
     private void recalcTotal(Order order) {
-        BigDecimal total = BigDecimal.ZERO;
-        for (OrderItem item : order.getItems()) {
+        List<OrderItem> items = order.getItems();
+        BigDecimal itemsTotal = BigDecimal.ZERO;
+        BigDecimal[] lineTotals = new BigDecimal[items.size()];
+        for (int i = 0; i < items.size(); i++) {
+            OrderItem item = items.get(i);
             int qty = item.getQuantity() != null ? item.getQuantity() : 1;
             BigDecimal price = item.getEffectivePrice() != null ? item.getEffectivePrice() : BigDecimal.ZERO;
-            total = total.add(price.multiply(BigDecimal.valueOf(qty)));
+            lineTotals[i] = price.multiply(BigDecimal.valueOf(qty));
+            itemsTotal = itemsTotal.add(lineTotals[i]);
         }
-        order.setTotalAmount(total);
+
+        BigDecimal discount = order.getDiscountAmount() != null ? order.getDiscountAmount() : BigDecimal.ZERO;
+        if (discount.compareTo(itemsTotal) > 0) {
+            throw new RuntimeException("O desconto do pedido (R$ " + discount.toPlainString()
+                    + ") não pode ser maior que o total dos itens (R$ "
+                    + itemsTotal.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString() + ").");
+        }
+
+        BigDecimal[] shares = new BigDecimal[items.size()];
+        java.util.Arrays.fill(shares, BigDecimal.ZERO);
+        if (discount.signum() > 0 && itemsTotal.signum() > 0) {
+            BigDecimal allocated = BigDecimal.ZERO;
+            for (int i = 0; i < items.size(); i++) {
+                shares[i] = discount.multiply(lineTotals[i])
+                        .divide(itemsTotal, 2, java.math.RoundingMode.DOWN);
+                allocated = allocated.add(shares[i]);
+            }
+            BigDecimal cent = new BigDecimal("0.01");
+            BigDecimal remaining = discount.subtract(allocated);
+            while (remaining.signum() > 0) {
+                boolean gave = false;
+                for (int i = 0; i < items.size() && remaining.signum() > 0; i++) {
+                    if (shares[i].add(cent).compareTo(lineTotals[i]) <= 0) {
+                        shares[i] = shares[i].add(cent);
+                        remaining = remaining.subtract(cent);
+                        gave = true;
+                    }
+                }
+                if (!gave) break; // não acontece (desconto <= total dos itens), evita laço infinito
+            }
+        }
+        for (int i = 0; i < items.size(); i++) {
+            items.get(i).setOrderDiscountShare(shares[i]);
+        }
+        order.setTotalAmount(itemsTotal.subtract(discount));
     }
 
     private String trimToNull(String s) {

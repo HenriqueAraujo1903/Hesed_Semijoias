@@ -27,6 +27,7 @@ interface Order {
   status: 'PENDENTE' | 'CONFIRMADO' | 'CANCELADO';
   channel: string;
   totalAmount: number;
+  discountAmount?: number;   // desconto no total do pedido (R$); totalAmount já é o valor final
   orderedAt: string;
   resolvedAt: string | null;
   customerName: string | null;
@@ -278,6 +279,12 @@ export default function OrdersPage() {
                       ))}
                     </div>
 
+                    {(order.discountAmount ?? 0) > 0 && (
+                      <div className="mt-2 flex items-center justify-between text-xs text-emerald-600 dark:text-emerald-400">
+                        <span>Desconto no pedido</span>
+                        <span>− {BRL.format(order.discountAmount!)}</span>
+                      </div>
+                    )}
                     {/* Actions */}
                     <div className="flex flex-wrap items-center gap-2 mt-4 pt-3 border-t border-charcoal-100/60 dark:border-charcoal-700/60">
                       {editable ? (
@@ -623,6 +630,12 @@ function itemDiscount(i: EditItem): number {
   if (isNaN(v) || v <= 0) return 0;
   return i.discountMode === 'PERCENT' ? round2(i.basePrice * Math.min(v, 100) / 100) : round2(v);
 }
+/** Desconto do pedido em R$ (converte de % sobre o total dos itens quando o modo é percentual). */
+function orderDiscountValue(input: string, mode: 'VALOR' | 'PERCENT', base: number): number {
+  const v = parseFloat(input);
+  if (isNaN(v) || v <= 0) return 0;
+  return mode === 'PERCENT' ? round2(base * Math.min(v, 100) / 100) : round2(v);
+}
 /** Preço final por unidade (base - desconto, nunca negativo). */
 function itemFinal(i: EditItem): number {
   return round2(Math.max(0, i.basePrice - itemDiscount(i)));
@@ -678,6 +691,11 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
   const [customerPhone, setCustomerPhone] = useState(order?.customerPhone ?? '');
   const [customers, setCustomers] = useState<{ id: string; name: string; phone: string | null }[]>([]);
   const [notes, setNotes] = useState(order?.notes ?? '');
+  // Desconto no total do pedido (além dos descontos por peça).
+  const [orderDiscountInput, setOrderDiscountInput] = useState(
+    (order?.discountAmount ?? 0) > 0 ? String(order!.discountAmount) : ''
+  );
+  const [orderDiscountMode, setOrderDiscountMode] = useState<'VALOR' | 'PERCENT'>('VALOR');
   const [addProductId, setAddProductId] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -719,10 +737,13 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
     }
   }
 
-  const total = useMemo(
-    () => items.reduce((s, i) => s + itemFinal(i) * i.quantity, 0),
+  // Total dos itens (já com os descontos por peça), antes do desconto do pedido.
+  const itemsTotal = useMemo(
+    () => round2(items.reduce((s, i) => s + itemFinal(i) * i.quantity, 0)),
     [items]
   );
+  const orderDiscount = orderDiscountValue(orderDiscountInput, orderDiscountMode, itemsTotal);
+  const total = round2(Math.max(0, itemsTotal - orderDiscount));
   const totalDiscount = useMemo(
     () => items.reduce((s, i) => s + itemDiscount(i) * i.quantity, 0),
     [items]
@@ -739,6 +760,18 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
   }
   function removeItem(idx: number) {
     setItems((prev) => prev.filter((_, i) => i !== idx));
+  }
+  // Alterna o desconto do pedido entre R$ e %, mantendo o mesmo desconto.
+  function toggleOrderDiscountMode() {
+    const d = orderDiscount;
+    if (orderDiscountMode === 'VALOR') {
+      const pct = itemsTotal > 0 ? round2((d / itemsTotal) * 100) : 0;
+      setOrderDiscountMode('PERCENT');
+      setOrderDiscountInput(d > 0 ? String(pct) : '');
+    } else {
+      setOrderDiscountMode('VALOR');
+      setOrderDiscountInput(d > 0 ? String(d) : '');
+    }
   }
   // Alterna o desconto entre R$ e %, convertendo o valor para manter o mesmo desconto.
   function toggleDiscountMode(idx: number) {
@@ -777,6 +810,20 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
       }
       if (itemDiscount(i) > i.basePrice) {
         setError(`O desconto de "${i.productName}" não pode ser maior que o preço da peça.`); return;
+      }
+    }
+
+    // Desconto no total do pedido: não pode ser negativo nem passar do total dos itens.
+    {
+      const raw = parseFloat(orderDiscountInput);
+      if (orderDiscountInput.trim() !== '' && (isNaN(raw) || raw < 0)) {
+        setError('Desconto do pedido inválido.'); return;
+      }
+      if (orderDiscountMode === 'PERCENT' && raw > 100) {
+        setError('O desconto do pedido não pode passar de 100%.'); return;
+      }
+      if (orderDiscount > itemsTotal) {
+        setError(`O desconto do pedido não pode ser maior que o total dos itens (${BRL.format(itemsTotal)}).`); return;
       }
     }
 
@@ -865,6 +912,7 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
           customerName: customerName.trim() || null,
           customerPhone: customerPhone.trim() || null,
           notes: notes.trim() || null,
+          discountAmount: orderDiscount,
           confirm: resolve === 'CONFIRMADO',
         });
         orderNumber = res.data?.orderNumber ?? orderNumber;
@@ -876,6 +924,7 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
           customerName: customerName.trim() || null,
           customerPhone: customerPhone.trim() || null,
           notes: notes.trim() || null,
+          discountAmount: orderDiscount,
         });
         if (resolve) {
           await api.patch(`/admin/orders/${order!.id}/status`, { status: resolve });
@@ -1057,11 +1106,41 @@ function OrderEditModal({ order, products, onClose, onSaved, onResolved }: {
             <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Opcional" className="input-field" />
           </div>
 
+          {/* Desconto no total do pedido */}
+          <div className="rounded-lg border border-charcoal-100 dark:border-charcoal-700 p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="text-xs font-semibold uppercase tracking-wide text-charcoal-500 dark:text-charcoal-400">
+                Desconto no pedido <span className="font-normal normal-case text-charcoal-400">(opcional)</span>
+              </label>
+              <div className="ml-auto flex items-center gap-1">
+                <input type="number" min={0} step="0.01" inputMode="decimal" value={orderDiscountInput} placeholder="0"
+                  aria-label="Desconto no total do pedido"
+                  onChange={(e) => setOrderDiscountInput(e.target.value)}
+                  className={`w-24 rounded border bg-white dark:bg-charcoal-900 px-2 py-1 text-sm text-right ${
+                    orderDiscount > itemsTotal ? 'border-red-400' : 'border-charcoal-200 dark:border-charcoal-600'}`} />
+                <button type="button" onClick={toggleOrderDiscountMode}
+                  title="Alternar desconto do pedido entre R$ e %"
+                  className="rounded border border-charcoal-200 dark:border-charcoal-600 px-2 py-1 text-xs font-semibold text-gold hover:border-gold">
+                  {orderDiscountMode === 'PERCENT' ? '%' : 'R$'}
+                </button>
+              </div>
+            </div>
+            <p className="mt-1 text-[10px] text-charcoal-400">
+              Abate do valor final (soma dos itens: {BRL.format(itemsTotal)}). Vale para o pedido todo, além dos descontos por peça.
+            </p>
+          </div>
+
           {/* Total */}
           {totalDiscount > 0 && (
             <div className="flex justify-between items-center text-xs text-emerald-600 dark:text-emerald-400">
-              <span>Descontos concedidos</span>
+              <span>Descontos nas peças</span>
               <span>− {BRL.format(totalDiscount)}</span>
+            </div>
+          )}
+          {orderDiscount > 0 && (
+            <div className="flex justify-between items-center text-xs text-emerald-600 dark:text-emerald-400">
+              <span>Desconto no pedido{orderDiscountMode === 'PERCENT' ? ` (${orderDiscountInput}%)` : ''}</span>
+              <span>− {BRL.format(orderDiscount)}</span>
             </div>
           )}
           <div className="flex justify-between items-center pt-2 border-t border-charcoal-100 dark:border-charcoal-700">
