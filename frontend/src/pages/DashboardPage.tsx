@@ -430,7 +430,7 @@ function GoalModal({ year, month, current, onClose, onSaved }: {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-charcoal-900/50 backdrop-blur-sm"
       onClick={onClose}>
-      <div className="card w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
+      <div className="card w-full max-w-md max-h-[90dvh] overflow-y-auto p-6" onClick={(e) => e.stopPropagation()}>
         <h3 className="font-serif text-lg font-semibold text-charcoal-800 dark:text-cream-200">
           Configurar metas
         </h3>
